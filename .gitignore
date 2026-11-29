@@ -11,3 +11,6 @@ __pycache__/
 venv/
 backend/venv/
 *.db
+scratch/
+.pytest_cache/
+.vscode/

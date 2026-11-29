@@ -1,30 +1,61 @@
+"""
+=============================================================================
+Aether Space — AI Service Module (Google Gemini + Real-Time Web Search)
+=============================================================================
+This module handles all AI generation logic:
+1. Fast-Path Responder: Instantly answers simple greetings & capability queries
+   with zero network latency and zero API calls.
+2. Web Search Grounding: Gathers real-time search context (from Wikipedia & DuckDuckGo)
+   when the user enables Web Search or asks about current events beyond cutoff.
+3. Multi-Turn Context: Builds clean conversational history for Google Gemini.
+4. Model Resilience: Tries ultra-fast flash-lite models first, with automatic
+   fallback to candidate models if any experience temporary spikes.
+5. Clean Markdown Output: Removes awkward personalizations (e.g. "Key Context for Name:")
+   and raw markdown hash signs (#) to ensure professional formatting.
+
+Designed to be simple and clear for beginner to intermediate Python learners.
+=============================================================================
+"""
+
 import os
 import re
 import time
+from datetime import datetime, timezone, timedelta
+from typing import Optional, List, Dict, Any, Tuple
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
+# Local helper for real-time web search
+import web_search_service
+
+IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-# Global client cache to avoid expensive TLS/TCP reconnections on each prompt
-_CLIENT_CACHE = None
-_CACHED_API_KEY = None
+# ---------------------------------------------------------------------------
+# Section 1: Client & Model Configuration
+# ---------------------------------------------------------------------------
 
-# Primary ultra-fast models prioritized for sub-second and low-latency responses.
+# Global cache so we don't recreate the client on every chat message
+_CLIENT_CACHE: Optional[genai.Client] = None
+_CACHED_API_KEY: Optional[str] = None
+
+# List of candidate models prioritized by speed and reliability
 ALL_CANDIDATE_MODELS = [
     "gemini-3.1-flash-lite",
-    "gemini-3.1-flash-lite-preview",
-    "gemini-flash-lite-latest",
     "gemini-3.5-flash-lite",
-    "gemini-3.6-flash",
+    "gemini-3.8-flash",
+    "gemini-flash-lite-latest",
+    "gemini-flash-latest",
     "gemini-pro-latest"
 ]
 
+# Remembers the most recently successful model for minimum latency
 _LAST_WORKING_MODEL = "gemini-3.1-flash-lite"
 
-def _get_api_key() -> str | None:
-    """Safely retrieves and cleans GEMINI_API_KEY from .env or environment."""
+
+def _get_api_key() -> Optional[str]:
+    """Reads and sanitizes the GEMINI_API_KEY from environment or .env file."""
     env_file = os.path.join(BASE_DIR, ".env")
     if os.path.exists(env_file):
         load_dotenv(dotenv_path=env_file, override=True)
@@ -35,12 +66,13 @@ def _get_api_key() -> str | None:
     if not key or key == "your_gemini_api_key_here":
         return None
 
-    # Clean potential UTF-8 BOM, surrounding quotes, and whitespace
+    # Remove possible BOM characters, quotes, or accidental whitespace
     clean_key = key.replace("\ufeff", "").strip().strip("'\"")
     return clean_key if clean_key else None
 
-def _get_client():
-    """Returns a cached, connection-pooled GenAI client."""
+
+def _get_client() -> Tuple[Optional[genai.Client], Optional[str]]:
+    """Returns a reusable GenAI client instance."""
     global _CLIENT_CACHE, _CACHED_API_KEY
     api_key = _get_api_key()
     if not api_key:
@@ -52,72 +84,35 @@ def _get_client():
 
     return _CLIENT_CACHE, api_key
 
-def clean_ai_reply(text: str, user_message: str, display_name: str = "") -> str:
+
+# ---------------------------------------------------------------------------
+# Section 2: Fast Instant Responder (Zero Latency)
+# ---------------------------------------------------------------------------
+
+def try_fast_instant_reply(message: str, display_name: str) -> Optional[str]:
     """
-    Cleans output so it matches the authentic, professional style of ChatGPT and Gemini:
-    - Removes awkward personalizations from titles (e.g., '**Key Context for User:**' -> '**Key Context:**')
-    - Strips raw markdown hashes (###)
-    - Removes unnecessary repetitive greetings on factual questions ('Hello User!')
-    """
-    if not text:
-        return text
-
-    # 1. Normalize headings like "**Key Context for John Doe:**" -> "**Key Context:**"
-    text = re.sub(
-        r'\*\*([A-Za-z0-9\s]+?)\s+for\s+[A-Za-z0-9\s._-]+:\*\*',
-        r'**\1:**',
-        text,
-        flags=re.IGNORECASE
-    )
-
-    # 2. If a specific display_name was passed, remove any residual "for <Name>" in headings/titles
-    if display_name and display_name.lower() not in ["friend", "user", "guest"]:
-        text = re.sub(
-            rf'\s+for\s+{re.escape(display_name)}',
-            '',
-            text,
-            flags=re.IGNORECASE
-        )
-
-    # 3. Strip any residual raw leading hash signs like "### " or "## " at start of lines
-    text = re.sub(r'(?m)^#{1,6}\s*', '', text)
-
-    # 4. If the user asked a factual/direct question (not a greeting like 'hi' or 'hello'),
-    # and the model starts with an awkward greeting like "Hello Jishnu! " or "Hello Jishnu, I am Aether.",
-    # strip that prefix so it reads naturally like ChatGPT and Gemini.
-    msg_clean = user_message.strip().lower()
-    is_user_greeting = any(msg_clean.startswith(g) for g in ["hi", "hello", "hey", "good morning", "good evening", "good afternoon"])
-    if not is_user_greeting:
-        text = re.sub(
-            r'^(?:Hello|Hi|Hey)(?:\s+[A-Za-z0-9_]+(?:\s+[A-Za-z0-9_]+)?)?[!,.]\s*(?:I am Aether[!,.]\s*)?',
-            '',
-            text,
-            flags=re.IGNORECASE
-        ).strip()
-
-    return text.strip()
-
-def try_fast_instant_reply(message: str, display_name: str) -> str | None:
-    """
-    Sub-millisecond instant responder for pure conversational chit-chat, greetings,
-    and bot capability questions. Does NOT intercept real questions (e.g., 'hi, what is 2+2?').
+    Instantly returns replies for basic greetings and capability questions.
+    This provides sub-millisecond responses without using API quota.
     """
     raw = message.strip()
     clean = raw.lower().rstrip("!?. ,")
     if not clean:
         return "Hello! How can I help you today?"
 
-    first_name = display_name.strip().split()[0] if display_name and display_name.strip().lower() not in ["friend", "user", "guest"] else ""
+    first_name = (
+        display_name.strip().split()[0]
+        if display_name and display_name.strip().lower() not in ["friend", "user", "guest"]
+        else ""
+    )
     name_greet = f", {first_name}" if first_name else ""
 
-    # Pure greetings
+    # Common greeting phrases
     if clean in ["hi", "hello", "hey", "hiya", "howdy", "heya", "greetings"]:
         return (
             f"Hello{name_greet}! 🌅 How can I help you today?\n\n"
             f"Feel free to ask questions, work on code, solve problems, or explore mindful focus routines."
         )
 
-    # Time-based greetings
     if clean in ["good morning", "morning"]:
         return f"Good morning{name_greet}! ☀️ Wishing you a productive day. What are we diving into first?"
     if clean in ["good afternoon", "afternoon"]:
@@ -127,23 +122,25 @@ def try_fast_instant_reply(message: str, display_name: str) -> str | None:
     if clean in ["good night", "night"]:
         return f"Good night{name_greet}! 🌙 Rest well. I'll be here whenever you're ready to pick back up."
 
-    # Well-being questions
-    if clean in ["how are you", "how are you doing", "how are things", "what's up", "whats up", "how's it going", "hows it going"]:
+    if clean in ["how are you", "how are you doing", "how are things", "what's up", "whats up", "how's it going"]:
         return (
             f"I'm feeling focused and ready to assist{name_greet}! 😊\n\n"
             f"How is your day going? What would you like to work on or explore?"
         )
 
-    # Identity and capability queries
     if clean in ["who are you", "what is your name", "whats your name", "who made you", "what are you"]:
         return (
             "I am **Aether**, an advanced AI companion in Aether Space.\n\n"
-            "I can assist you with answering complex or simple questions, writing and debugging code, solving math problems, summarizing concepts, and exploring mindful study routines. What would you like to explore today?"
+            "I can assist you with answering questions, writing and debugging code, solving math problems, "
+            "summarizing topics, researching current information with real-time web search, and ambient soundscapes. "
+            "What would you like to explore today?"
         )
+
     if clean in ["what can you do", "help", "what do you do", "commands", "menu"]:
         return (
             "Here is what I can help you with:\n\n"
             "* 💡 **Direct Questions & Explanations**: Science, history, philosophy, culture, and general knowledge\n"
+            "* 🌐 **Real-Time Web Search**: Toggle Web Search in Settings for up-to-date news and facts\n"
             "* 💻 **Coding & Debugging**: Python, JavaScript, HTML/CSS, SQL, algorithms, and web tools\n"
             "* 📐 **Math & Problem Solving**: Step-by-step arithmetic, algebra, calculus, and logic\n"
             "* 🎧 **Sound & Focus**: Built-in 432Hz ambient soundscape synthesis for deep work\n"
@@ -151,7 +148,6 @@ def try_fast_instant_reply(message: str, display_name: str) -> str | None:
             "Just ask whatever is on your mind!"
         )
 
-    # Appreciation
     if clean in ["thank you", "thanks", "thanks a lot", "thank you so much", "thx", "ty"]:
         return f"You're very welcome{name_greet}! Let me know if you need anything else. ✨"
 
@@ -160,35 +156,90 @@ def try_fast_instant_reply(message: str, display_name: str) -> str | None:
 
     return None
 
-def generate_fallback_reply(message: str, display_name: str) -> str:
-    """Provides a warm, mindful fallback response if Gemini API is unreachable."""
-    lower_msg = message.lower().strip()
 
+# ---------------------------------------------------------------------------
+# Section 3: Output Formatting & Sanitization
+# ---------------------------------------------------------------------------
+
+def clean_ai_reply(text: str, user_message: str, display_name: str = "") -> str:
+    """
+    Cleans up the AI response for maximum professionalism:
+    1. Removes awkward personalizations (e.g. '**Key Context for John Doe:**' -> '**Key Context:**').
+    2. Strips raw markdown hashes (###) so sections look clean and modern.
+    3. Removes redundant greetings on factual questions ('Hello User!').
+    """
+    if not text:
+        return text
+
+    # Step 1: Normalize headings like "**Key Context for User:**" -> "**Key Context:**"
+    text = re.sub(
+        r'\*\*([A-Za-z0-9\s]+?)\s+for\s+[A-Za-z0-9\s._-]+:\*\*',
+        r'**\1:**',
+        text,
+        flags=re.IGNORECASE
+    )
+
+    # Step 2: Strip any trailing "for <Name>" in section titles
+    if display_name and display_name.lower() not in ["friend", "user", "guest"]:
+        text = re.sub(
+            rf'\s+for\s+{re.escape(display_name)}',
+            '',
+            text,
+            flags=re.IGNORECASE
+        )
+
+    # Step 3: Remove raw leading hashes (e.g., '### 1. Title' -> '1. Title')
+    text = re.sub(r'(?m)^#{1,6}\s*', '', text)
+
+    # Step 4: If the question was factual (not a greeting), remove opening bot greeting preamble
+    msg_clean = user_message.strip().lower()
+    is_user_greeting = any(
+        msg_clean.startswith(g)
+        for g in ["hi", "hello", "hey", "good morning", "good evening", "good afternoon"]
+    )
+    if not is_user_greeting:
+        text = re.sub(
+            r'^(?:Hello|Hi|Hey)(?:\s+[A-Za-z0-9_]+(?:\s+[A-Za-z0-9_]+)?)?[!,.]\s*(?:I am Aether[!,.]\s*)?',
+            '',
+            text,
+            flags=re.IGNORECASE
+        ).strip()
+
+    # Step 5: Strip all bracketed citation numbers (e.g. [1], [2], [4], [2, 4, 5])
+    text = re.sub(r'\[\s*\d+(?:\s*,\s*\d+)*\s*\]', '', text)
+    # Clean up double spaces or spaces before punctuation caused by removed citations
+    text = re.sub(r'\s+([.,;:!?])', r'\1', text)
+
+    # Step 6: Strip artificial meta-headers like "Key Context:", "**Key Context:**", "Key Context"
+    text = re.sub(r'(?i)\*{0,2}key\s+context\*{0,2}:?\s*', '', text)
+    text = re.sub(r'[ \t]{2,}', ' ', text)
+
+    return text.strip()
+
+
+def generate_fallback_reply(message: str, display_name: str) -> str:
+    """Provides a helpful offline message if the external API is unreachable."""
+    lower_msg = message.lower().strip()
     if any(g in lower_msg for g in ["hello", "hi", "hey", "morning", "evening", "afternoon"]):
         return "Hello! How can I support your thoughts, day planning, or studies today?"
 
-    if any(w in lower_msg for w in ["focus", "study", "work", "task", "project", "pomodoro"]):
-        return "Deep focus begins by setting gentle boundaries with distractions. Would you like to set a 25-minute Pomodoro timer, or break down your main goal into 3 clear steps?"
-
-    if any(w in lower_msg for w in ["meditat", "breath", "calm", "anxious", "stress", "relax"]):
-        return "Let's take a slow breath together. Inhale deeply through your nose for 4 seconds, hold gently for 4, and softly release for 6. Every breath is a reset. What's on your mind?"
-
-    if any(w in lower_msg for w in ["music", "sound", "spatial", "audio", "432"]):
-        return "Sound deeply influences our nervous system. I recommend tuning into 432Hz ambient frequencies to ground your attention while studying or relaxing!"
-
-    # Informative response when offline
     return (
-        f"I hear you asking: \"{message}\".\n\n"
-        f"My cloud connection to the Gemini API is momentarily offline or unreachable. "
-        f"Please check your internet connection or verify that `GEMINI_API_KEY` is configured in your `.env` file, and I'll jump right back in with complete answers!"
+        f"I received your question: \"{message}\".\n\n"
+        f"The cloud connection to the Gemini API is momentarily offline or experiencing high demand. "
+        f"Please verify your internet connection or check `GEMINI_API_KEY` in your `.env` file, and try again!"
     )
 
-def build_chat_contents(message: str, history: list = None) -> list[types.Content]:
+
+# ---------------------------------------------------------------------------
+# Section 4: Multi-Turn History Builder
+# ---------------------------------------------------------------------------
+
+def build_chat_contents(message: str, history: Optional[List[Dict[str, Any]]] = None) -> List[types.Content]:
     """
-    Constructs clean, alternating multi-turn types.Content turns for Gemini.
-    Deduplicates consecutive turns and trims trailing duplicate user prompts.
+    Constructs alternating multi-turn `types.Content` turns for the Gemini model.
+    Limits history to the most recent 6 messages to keep latency low.
     """
-    contents = []
+    contents: List[types.Content] = []
 
     if history and isinstance(history, list):
         cleaned_history = []
@@ -200,17 +251,17 @@ def build_chat_contents(message: str, history: list = None) -> list[types.Conten
             if not text:
                 continue
 
-            # Merge consecutive messages from same role to maintain strict alternation
+            # Merge adjacent messages with identical roles
             if cleaned_history and cleaned_history[-1]["role"] == role:
                 cleaned_history[-1]["text"] += f"\n{text}"
             else:
                 cleaned_history.append({"role": role, "text": text})
 
-        # If the last history item is already this exact user prompt, avoid repeating it
+        # Avoid duplicating current message if already at the end of history
         if cleaned_history and cleaned_history[-1]["role"] == "user" and cleaned_history[-1]["text"] == message.strip():
             cleaned_history.pop()
 
-        # Keep last 6 conversational turns (3 exchanges) for ultra-fast, low-latency context
+        # Keep last 6 items (3 user + 3 assistant pairs)
         for item in cleaned_history[-6:]:
             contents.append(
                 types.Content(
@@ -219,6 +270,7 @@ def build_chat_contents(message: str, history: list = None) -> list[types.Conten
                 )
             )
 
+    # Append current user prompt
     contents.append(
         types.Content(
             role="user",
@@ -227,94 +279,132 @@ def build_chat_contents(message: str, history: list = None) -> list[types.Conten
     )
     return contents
 
-def get_ai_response(message: str, display_name: str = "Friend", history: list = None) -> tuple[str, str]:
+
+# ---------------------------------------------------------------------------
+# Section 5: Main Response Generator
+# ---------------------------------------------------------------------------
+
+def get_ai_response(
+    message: str,
+    display_name: str = "Friend",
+    history: Optional[List[Dict[str, Any]]] = None,
+    web_search: bool = False
+) -> Tuple[str, str]:
     """
-    Sends message + multi-turn context to Google Gemini API with high-speed connection reuse.
-    Returns: (reply_text, source) where source is 'instant', 'gemini' or 'fallback'.
+    Processes a chat query and returns: (response_text, source).
+    - Source can be: 'instant', 'web_search', 'gemini', or 'fallback'.
     """
     global _LAST_WORKING_MODEL
 
-    # 1. Fast-path check: instant response for simple greetings / conversational questions
+    # Step 1: Fast-path for simple greetings
     fast_reply = try_fast_instant_reply(message, display_name)
     if fast_reply is not None:
         return fast_reply, "instant"
 
-    # 2. Gemini API Client
-    client, api_key = _get_client()
+    # Step 2: Temporal Grounding & Real-Time Web Search
+    now_ist = datetime.now(IST)
+    current_date_str = now_ist.strftime("%A, %B %d, %Y")
+    current_year_str = str(now_ist.year)
 
+    # Check if Web Search should be executed (user enabled or query asks for live facts/follow-ups)
+    use_web_search = web_search_service.should_trigger_web_search(
+        message=message,
+        force_enabled=web_search,
+        history=history
+    )
+    search_context_str = ""
+    if use_web_search:
+        print(f"[Web Search] Fetching real-time web context for: '{message[:50]}'...")
+        search_results = web_search_service.search_web_for_context(message=message, history=history)
+        if search_results:
+            search_context_str = web_search_service.format_search_context(search_results, current_date_str=current_date_str)
+            print(f"[Web Search] Found {len(search_results)} relevant web snippets.")
+
+    # Step 3: Get GenAI Client
+    client, api_key = _get_client()
     if not client or not api_key:
-        print("[Gemini Notice] GEMINI_API_KEY not configured or empty. Using fallback.")
+        print("[Gemini Notice] GEMINI_API_KEY is not configured. Returning fallback response.")
         return generate_fallback_reply(message, display_name), "fallback"
 
-    try:
-        system_instruction = (
-            "You are Aether, an advanced, highly capable AI assistant matching the natural, polished style of state-of-the-art conversational AI like ChatGPT and Gemini.\n\n"
-            "Crucial Guidelines:\n"
-            "1. Direct & Natural: Jump straight into the answer without repetitive greetings ('Hello [User]!') or preamble unless the user specifically greeted you. Never refer to yourself as 'As an AI' or 'As Aether'.\n"
-            "2. No Awkward Personalization: NEVER inject or append the user's name into section titles, headers, bullet points, or summaries (e.g. NEVER write 'Key Context for [Name]:' or 'Takeaways for [Name]:' — simply write 'Key Context:' or 'Overview:'). Do not repeat the user's name.\n"
-            "3. Heading Formatting: Do NOT use markdown hash signs (#, ##, ###) for section headers. Use bold text for titles and section headings (e.g., **1. The Allied Powers**).\n"
-            "4. Clean Markdown: Structure answers with crisp paragraphs, bold labels, clean bullet points, numbered lists, and fenced code blocks with language tags when showing code.\n"
-            "5. Depth & Tone: Be concise for simple questions, and structured, objective, and thorough for complex inquiries."
-        )
+    # Step 4: System Instruction & Persona Definition
+    system_instruction = (
+        f"You are Aether, an advanced, highly capable AI assistant matching the natural, polished style of ChatGPT and Gemini.\n\n"
+        f"CRITICAL TEMPORAL GROUNDING & CALENDAR CONTEXT:\n"
+        f"- Today's date is: {current_date_str}. The current year is {current_year_str}.\n"
+        f"- Any event, release, match, tournament round, election, or decision that took place prior to {current_date_str} is in the PAST.\n"
+        f"- Your pre-training cutoff has passed. ALWAYS rely on the provided real-time search context and today's date for current facts, recent events, and post-cutoff knowledge.\n"
+        f"- Clinched Titles & Ongoing Competitions: In sports championships, tournaments, leagues, or elections, a participant, team, or candidate may mathematically clinch or secure the championship title early before the broader season or tournament schedule concludes. When verified sources indicate a participant has won, secured, or clinched a championship or title, confirm their victory as fact, explaining the event where they clinched it and noting the status of any remaining rounds.\n\n"
+        f"GENERAL GUIDELINES:\n"
+        f"1. Direct & Authoritative: Jump straight into answering the user's question directly, clearly, and concisely in the very first sentence. NEVER say 'The provided search results do not contain information...', 'Based on the search results...', 'The context focuses on...', or list off unrelated search topics. If search snippets are absent or discuss unrelated topics, seamlessly answer using your comprehensive foundational knowledge.\n"
+        f"2. Factual Accuracy: For questions like 'Who is president of the United States', state directly and authoritatively that Donald Trump is the 47th President of the United States (assumed office January 20, 2025).\n"
+        f"3. No Filler or Meta Headers: NEVER generate artificial labels like 'Key Context:', 'Key Context', 'Context:', or put user names into section headings. Provide explanations and insights directly.\n"
+        f"4. Section Headings: Do NOT use markdown hashes (#, ##, ###). Use bold text (e.g., **1. Overview**).\n"
+        f"5. Structure: Use crisp paragraphs, clean bullet points, and fenced code blocks with language names when showing code.\n"
+        f"6. Clean Prose Without Bracket Numbers: NEVER include bracketed numbers, footnote markers, or citation brackets like [1], [2], [4], [2, 4, 5] anywhere in your response. Weave all facts naturally and smoothly into clean text without citation numbers."
+    )
 
-        gen_config = types.GenerateContentConfig(
-            system_instruction=system_instruction,
-            temperature=0.2,
-            max_output_tokens=700,
-        )
+    gen_config = types.GenerateContentConfig(
+        system_instruction=system_instruction,
+        temperature=0.2,
+        max_output_tokens=800,
+    )
 
-        # Prioritize the model that succeeded previously for lowest possible latency
-        candidate_models = [_LAST_WORKING_MODEL] + [m for m in ALL_CANDIDATE_MODELS if m != _LAST_WORKING_MODEL]
+    # Step 5: Prepare prompt contents
+    # If we have real-time web context, prepend it to the user's message
+    effective_message = message
+    if search_context_str:
+        effective_message = f"{search_context_str}\n\nUser Question: {message}"
 
-        structured_contents = build_chat_contents(message, history)
+    structured_contents = build_chat_contents(effective_message, history)
 
-        # Flat string fallback prompt in case structured contents schema is rejected
-        flat_prompt = "\n".join([
-            f"{c.role}: {' '.join([p.text for p in c.parts if hasattr(p, 'text') and p.text])}"
-            for c in structured_contents
-        ])
+    # Flattened text fallback if schema check fails
+    flat_prompt = "\n".join([
+        f"{c.role}: {' '.join([p.text for p in c.parts if hasattr(p, 'text') and p.text])}"
+        for c in structured_contents
+    ])
 
-        # Attempt call across candidate models
-        for attempt in range(2):
-            for model_name in candidate_models:
-                try:
-                    response = client.models.generate_content(
-                        model=model_name,
-                        contents=structured_contents,
-                        config=gen_config,
-                    )
-                    reply = response.text
-                    if reply and reply.strip():
-                        _LAST_WORKING_MODEL = model_name
-                        cleaned_reply = clean_ai_reply(reply, message, display_name)
-                        return cleaned_reply, "gemini"
-                except Exception as err:
-                    err_msg = str(err)
-                    # If structured contents had an issue, attempt flat prompt with this model
-                    if "contents" in err_msg.lower() or "role" in err_msg.lower():
-                        try:
-                            response = client.models.generate_content(
-                                model=model_name,
-                                contents=flat_prompt,
-                                config=gen_config,
-                            )
-                            reply = response.text
-                            if reply and reply.strip():
-                                _LAST_WORKING_MODEL = model_name
-                                cleaned_reply = clean_ai_reply(reply, message, display_name)
-                                return cleaned_reply, "gemini"
-                        except Exception:
-                            pass
-                    print(f"[Gemini Notice] Model {model_name} unavailable: {err_msg[:60]}... Trying next...")
-                    continue
+    # Step 6: Query Gemini with candidate model fallbacks
+    candidate_models = [_LAST_WORKING_MODEL] + [m for m in ALL_CANDIDATE_MODELS if m != _LAST_WORKING_MODEL]
 
-            # Short backoff before second attempt if all models experienced temporary spikes
-            if attempt == 0:
-                time.sleep(0.2)
+    for attempt in range(2):
+        for model_name in candidate_models:
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=structured_contents,
+                    config=gen_config,
+                )
+                reply = response.text
+                if reply and reply.strip():
+                    _LAST_WORKING_MODEL = model_name
+                    cleaned = clean_ai_reply(reply, message, display_name)
+                    source_tag = "web_search" if search_context_str else "gemini"
+                    return cleaned, source_tag
 
-    except Exception as e:
-        print(f"[Gemini API Error] {e}")
+            except Exception as err:
+                err_msg = str(err)
+                # If structured contents was rejected, try flat prompt
+                if "contents" in err_msg.lower() or "role" in err_msg.lower():
+                    try:
+                        response = client.models.generate_content(
+                            model=model_name,
+                            contents=flat_prompt,
+                            config=gen_config,
+                        )
+                        reply = response.text
+                        if reply and reply.strip():
+                            _LAST_WORKING_MODEL = model_name
+                            cleaned = clean_ai_reply(reply, message, display_name)
+                            source_tag = "web_search" if search_context_str else "gemini"
+                            return cleaned, source_tag
+                    except Exception:
+                        pass
 
-    # Mindful fallback if all API calls were unreachable
+                print(f"[Gemini Notice] Model {model_name} busy or unavailable. Trying next candidate...")
+                continue
+
+        if attempt == 0:
+            time.sleep(0.3)
+
+    # Step 7: Offline fallback if all API calls failed
     return generate_fallback_reply(message, display_name), "fallback"
-

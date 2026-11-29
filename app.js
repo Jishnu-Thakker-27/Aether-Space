@@ -1,205 +1,136 @@
 /**
- * AETHER SPACE — FRONTEND JAVASCRIPT LOGIC
- * Pure Vanilla JavaScript (ES6+) with zero npm/node dependencies.
- * Implements Web Audio Engine, IST synchronization, state management,
- * modals, speech synthesis, and REST API communication with Python backend.
+ * ============================================================================
+ * Aether Space AI Chatbot — Single Screen Tactile Application
+ * ============================================================================
+ * Features:
+ * 1. Clean Single Screen: Direct access to Aether Space AI Chatbot without login/auth.
+ * 2. Real-Time Web Search: Settings-controlled live news and knowledge grounding.
+ * 3. Dynamic Greetings: Automatically detects "Good morning", "Good afternoon", or "Good evening" per time.
+ * 4. Refresh & Reset: Clean refresh state greeting "What are we diving into today."
+ * 5. Tactile Feedback: Web Audio API haptic clicks and pleasant completion chimes.
+ * 6. Top-Of-Reply Auto-Scroll: Screen stays at the top of long AI replies.
+ * 7. Clean Markdown & Code: Renders code blocks, lists, and bold headings cleanly.
+ * ============================================================================
  */
 
 // ============================================================================
-// 1. Tactile Web Audio Engine (Pure Web Audio API)
+// 1. Audio Synthesizer (Haptic Clicks & Chimes via Web Audio API)
 // ============================================================================
 
-class TactileAudioEngine {
+class SoundSynthesizer {
   constructor() {
     this.ctx = null;
-    this.ambientNodes = [];
-    this.isSoundscapePlaying = false;
-    this.ambientGain = null;
   }
 
-  initContext() {
-    if (!this.ctx) {
+  init() {
+    if (!this.ctx && (window.AudioContext || window.webkitAudioContext)) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtx) {
-        this.ctx = new AudioCtx();
-      }
+      this.ctx = new AudioCtx();
     }
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume();
     }
   }
 
-  // Soft organic tactile pop / click
-  playHapticClick(frequency = 320, duration = 0.04) {
+  // Soft tactile haptic click
+  playHapticClick(freq = 400, duration = 0.04) {
     try {
-      this.initContext();
+      this.init();
       if (!this.ctx) return;
-
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
-      const filter = this.ctx.createBiquadFilter();
-
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(800, this.ctx.currentTime);
-      filter.frequency.exponentialRampToValueAtTime(100, this.ctx.currentTime + duration);
-
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(frequency, this.ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(60, this.ctx.currentTime + duration);
-
-      gain.gain.setValueAtTime(0.25, this.ctx.currentTime);
+      osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+      gain.gain.setValueAtTime(0.08, this.ctx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
-
-      osc.connect(filter);
-      filter.connect(gain);
+      osc.connect(gain);
       gain.connect(this.ctx.destination);
-
       osc.start();
       osc.stop(this.ctx.currentTime + duration);
-    } catch {
-      // Audio might be blocked before first user gesture
-    }
+    } catch {}
   }
 
-  // Harmonic Tibetan Singing Bowl Chime (432Hz focus tone)
-  playChime(freq = 432, duration = 1.8) {
+  // Harmonic chime on message completion
+  playChime(baseFreq = 528, duration = 0.7) {
     try {
-      this.initContext();
+      this.init();
       if (!this.ctx) return;
-
       const now = this.ctx.currentTime;
-      const osc1 = this.ctx.createOscillator();
-      const osc2 = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      const filter = this.ctx.createBiquadFilter();
+      const freqs = [baseFreq, baseFreq * 1.5, baseFreq * 2.0];
 
-      osc1.type = 'sine';
-      osc1.frequency.setValueAtTime(freq, now);
-
-      osc2.type = 'sine';
-      osc2.frequency.setValueAtTime(freq * 1.502, now); // harmonic fifth
-
-      filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(freq * 1.2, now);
-      filter.Q.setValueAtTime(2, now);
-
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.exponentialRampToValueAtTime(0.3, now + 0.04);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-
-      osc1.connect(filter);
-      osc2.connect(filter);
-      filter.connect(gain);
-      gain.connect(this.ctx.destination);
-
-      osc1.start(now);
-      osc2.start(now);
-      osc1.stop(now + duration);
-      osc2.stop(now + duration);
-    } catch {
-      // Ignored if audio context is not permitted
-    }
-  }
-
-  // 432Hz Theta Focus Soundscape Synthesis
-  playSoundscape() {
-    try {
-      this.initContext();
-      if (!this.ctx) return;
-      this.stopSoundscape();
-
-      const now = this.ctx.currentTime;
-      this.ambientGain = this.ctx.createGain();
-      this.ambientGain.gain.setValueAtTime(0.001, now);
-      this.ambientGain.gain.exponentialRampToValueAtTime(0.2, now + 1.5);
-      this.ambientGain.connect(this.ctx.destination);
-
-      // 432Hz Base Binaural Carrier
-      const oscBase = this.ctx.createOscillator();
-      oscBase.type = 'sine';
-      oscBase.frequency.setValueAtTime(432, now);
-
-      // 438Hz Detuned Oscillator (creates 6Hz theta wave brainwave pulse)
-      const oscTheta = this.ctx.createOscillator();
-      oscTheta.type = 'sine';
-      oscTheta.frequency.setValueAtTime(438, now);
-
-      // Gentle sub-bass ground
-      const oscSub = this.ctx.createOscillator();
-      oscSub.type = 'sine';
-      oscSub.frequency.setValueAtTime(108, now);
-
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(500, now);
-
-      oscBase.connect(filter);
-      oscTheta.connect(filter);
-      oscSub.connect(filter);
-      filter.connect(this.ambientGain);
-
-      oscBase.start(now);
-      oscTheta.start(now);
-      oscSub.start(now);
-
-      this.ambientNodes = [oscBase, oscTheta, oscSub];
-      this.isSoundscapePlaying = true;
-    } catch {
-      this.isSoundscapePlaying = false;
-    }
-  }
-
-  stopSoundscape() {
-    if (this.ambientNodes.length > 0 && this.ctx) {
-      try {
-        const now = this.ctx.currentTime;
-        if (this.ambientGain) {
-          this.ambientGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.6);
-        }
-        setTimeout(() => {
-          this.ambientNodes.forEach((node) => {
-            try { node.stop(); } catch {}
-          });
-          this.ambientNodes = [];
-        }, 700);
-      } catch {
-        this.ambientNodes = [];
-      }
-    }
-    this.isSoundscapePlaying = false;
+      freqs.forEach((freq, idx) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+        gain.gain.setValueAtTime(0.12 / (idx + 1), now + idx * 0.08);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.08 + duration);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now + idx * 0.08);
+        osc.stop(now + idx * 0.08 + duration);
+      });
+    } catch {}
   }
 }
 
-const audio = new TactileAudioEngine();
+const audio = new SoundSynthesizer();
+
+// Resume AudioContext on first user interaction
+['click', 'keydown', 'touchstart'].forEach((evt) => {
+  window.addEventListener(evt, () => audio.init(), { once: true });
+});
 
 // ============================================================================
-// 2. State & Indian Standard Time (IST) Helpers
+// 2. Network & API Fetch Wrapper
+// ============================================================================
+
+async function apiFetch(endpoint, options = {}) {
+  return fetch(endpoint, options);
+}
+
+// ============================================================================
+// 3. Application State & Helpers
 // ============================================================================
 
 const state = {
-  screen: 'auth', // 'auth' | 'chatbot'
-  authMode: 'signin', // 'signin' | 'signup'
-  currentUser: {
-    username: '',
-    email: ''
-  },
-  showPassword: false,
-  ambientAudioOn: false,
+  webSearchEnabled: localStorage.getItem('aether_web_search') !== 'false',
+  messages: [],
   isLoading: false,
   speakingId: null,
-  copiedId: null,
-  generatedOtp: '',
-  messages: []
+  copiedId: null
 };
 
-// Returns formatted time string in IST (e.g. "10:30 AM")
+// Formats time in Indian Standard Time (IST, UTC+5:30)
 function getISTFormattedTime() {
-  return new Date().toLocaleTimeString('en-IN', {
+  const now = new Date();
+  return now.toLocaleTimeString('en-US', {
     timeZone: 'Asia/Kolkata',
-    hour: '2-digit',
+    hour: 'numeric',
     minute: '2-digit',
     hour12: true
-  });
+  }).toLowerCase();
+}
+
+// Converts any ISO or raw database timestamp string into clean 12-hour IST format (e.g. "10:15 pm")
+function formatDisplayTime(raw) {
+  if (!raw) return getISTFormattedTime();
+  const trimmed = String(raw).trim();
+  if (/^\d{1,2}:\d{2}\s*(am|pm)$/i.test(trimmed)) {
+    return trimmed.toLowerCase();
+  }
+  try {
+    const d = new Date(trimmed.replace(' ', 'T'));
+    if (!isNaN(d.getTime())) {
+      return d.toLocaleTimeString('en-US', {
+        timeZone: 'Asia/Kolkata',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true
+      }).toLowerCase();
+    }
+  } catch {}
+  return getISTFormattedTime();
 }
 
 // Returns hour (0-23) in IST
@@ -208,12 +139,12 @@ function getISTHour() {
   return new Date(istDateString).getHours();
 }
 
-// Dynamic greeting calculated in IST
+// Dynamic greeting calculated in IST (No names, just "Good morning!!!", "Good afternoon!!!", "Good evening!!!")
 function getGreeting() {
   const hour = getISTHour();
-  if (hour >= 4 && hour < 12) return 'Good morning';
-  if (hour >= 12 && hour < 17) return 'Good afternoon';
-  return 'Good evening';
+  if (hour >= 4 && hour < 12) return 'Good morning!!!';
+  if (hour >= 12 && hour < 17) return 'Good afternoon!!!';
+  return 'Good evening!!!';
 }
 
 function escapeHtml(str) {
@@ -229,7 +160,14 @@ function escapeHtml(str) {
 function renderFormattedContent(content) {
   if (!content) return '';
 
-  // Handle multi-line code blocks using non-hash delimiters
+  // Strip bracketed citation numbers (e.g. [1], [2], [4], [2, 4, 5])
+  content = content.replace(/\[\s*\d+(?:\s*,\s*\d+)*\s*\]/g, '');
+  content = content.replace(/\s+([.,;:!?])/g, '$1');
+
+  // Strip artificial meta-headers like "Key Context:", "**Key Context:**"
+  content = content.replace(/\*{0,2}key\s+context\*{0,2}:?\s*/gi, '');
+
+  // Handle multi-line code blocks
   const codeBlockRegex = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
   const processed = content.replace(codeBlockRegex, (match, lang, code) => {
     const escapedCode = escapeHtml(code.trim());
@@ -265,12 +203,11 @@ function renderFormattedContent(content) {
       continue;
     }
 
-    // Check and parse Markdown headings (# Heading, ## Heading, ### Heading, etc.)
+    // Parse Markdown headings (# Heading, ## Heading, ### Heading)
     const headerMatch = trimmed.match(/^(#{1,6})\s*(.*)$/);
     if (headerMatch) {
       const level = headerMatch[1].length;
       let titleText = escapeHtml(headerMatch[2].trim());
-      // Apply inline bold & code tags inside headings
       titleText = titleText.replace(/\*\*(.*?)\*\*/g, '<strong style="font-weight: 800;">$1</strong>');
       titleText = titleText.replace(/`([^`]+)`/g, '<code style="background: rgba(82, 166, 186, 0.15); color: #0e7490; padding: 1px 4px; border-radius: 4px; font-size: 11px;">$1</code>');
 
@@ -286,46 +223,36 @@ function renderFormattedContent(content) {
       continue;
     }
 
-    // Strip any other accidental leading hash signs from the line
+    // Strip any other residual leading hashes
     let cleanedLine = trimmed.replace(/^#{1,6}\s*/, '');
-
     const isBullet = cleanedLine.startsWith('* ') || cleanedLine.startsWith('- ');
     const isNumbered = /^\d+\.\s/.test(cleanedLine);
 
     let text = cleanedLine;
+    let prefix = '';
     if (isBullet) {
       text = cleanedLine.substring(2);
+      prefix = '<span style="color: #0284c7; margin-right: 6px; font-weight: bold;">•</span>';
     } else if (isNumbered) {
-      text = cleanedLine.replace(/^\d+\.\s/, '');
+      const match = cleanedLine.match(/^(\d+\.)\s/);
+      if (match) {
+        prefix = `<span style="color: #0284c7; margin-right: 6px; font-weight: bold;">${match[1]}</span>`;
+        text = cleanedLine.replace(/^\d+\.\s/, '');
+      }
     }
 
-    // Escape HTML inside standard text lines (code blocks are handled separately)
-    text = escapeHtml(text);
+    let escaped = escapeHtml(text);
 
-    // Bold formatting: **text**
-    text = text.replace(/\*\*(.*?)\*\*/g, '<strong style="font-weight: 800; color: #1f3447;">$1</strong>');
+    // Bold text (**text**)
+    escaped = escaped.replace(/\*\*(.*?)\*\*/g, '<strong style="font-weight: 750; color: #1e293b;">$1</strong>');
 
-    // Inline code formatting: `code`
-    text = text.replace(/`([^`]+)`/g, '<code style="background: rgba(82, 166, 186, 0.15); color: #0e7490; padding: 1px 5px; border-radius: 4px; font-family: monospace; font-size: 11px; font-weight: 600;">$1</code>');
+    // Inline code (`code`)
+    escaped = escaped.replace(/`([^`]+)`/g, '<code style="background: rgba(82, 166, 186, 0.15); color: #0e7490; padding: 1px 4px; border-radius: 4px; font-size: 11px;">$1</code>');
 
-    if (isBullet) {
-      outputLines.push(`
-        <div style="display: flex; align-items: flex-start; gap: 8px; margin-left: 4px; margin-top: 2px; margin-bottom: 2px;">
-          <span style="width: 6px; height: 6px; border-radius: 9999px; background-color: #52a6ba; flex-shrink: 0; margin-top: 6px;"></span>
-          <span style="flex: 1 1 0%;">${text}</span>
-        </div>
-      `);
-    } else if (isNumbered) {
-      const matchNum = cleanedLine.match(/^(\d+)\.\s/);
-      const numLabel = matchNum ? matchNum[1] : '•';
-      outputLines.push(`
-        <div style="display: flex; align-items: flex-start; gap: 6px; margin-left: 4px; margin-top: 2px; margin-bottom: 2px;">
-          <span style="font-weight: 700; color: #52a6ba; flex-shrink: 0; min-width: 14px;">${numLabel}.</span>
-          <span style="flex: 1 1 0%;">${text}</span>
-        </div>
-      `);
+    if (isBullet || isNumbered) {
+      outputLines.push(`<div style="display: flex; align-items: baseline; margin: 3px 0; padding-left: 4px; line-height: 1.5;">${prefix}<div>${escaped}</div></div>`);
     } else {
-      outputLines.push(`<p style="margin: 2px 0;">${text}</p>`);
+      outputLines.push(`<p style="margin: 3px 0; line-height: 1.55;">${escaped}</p>`);
     }
   }
 
@@ -333,81 +260,28 @@ function renderFormattedContent(content) {
 }
 
 // ============================================================================
-// 3. UI DOM Elements
+// 4. DOM Elements Cache
 // ============================================================================
 
 const DOM = {
-  // Screens
-  authScreen: document.getElementById('auth-screen'),
-  chatbotScreen: document.getElementById('chatbot-screen'),
-
-  // Auth elements
-  authTitle: document.getElementById('auth-title'),
-  authSubtitle: document.getElementById('auth-subtitle'),
-  tabSignIn: document.getElementById('tab-signin'),
-  tabSignUp: document.getElementById('tab-signup'),
-  dividerText: document.getElementById('divider-text'),
-  fieldUsernameContainer: document.getElementById('field-username-container'),
-  fieldConfirmContainer: document.getElementById('field-confirm-container'),
-  labelPassword: document.getElementById('label-password'),
-  inputUsername: document.getElementById('input-username'),
-  inputEmail: document.getElementById('input-email'),
-  inputPassword: document.getElementById('input-password'),
-  inputConfirmPassword: document.getElementById('input-confirm-password'),
-  btnTogglePassword: document.getElementById('btn-toggle-password'),
-  iconEyeOn: document.getElementById('icon-eye-on'),
-  iconEyeOff: document.getElementById('icon-eye-off'),
-  authErrorBox: document.getElementById('auth-error-box'),
-  authErrorText: document.getElementById('auth-error-text'),
-  btnAuthSubmit: document.getElementById('btn-auth-submit'),
-  btnAuthSubmitText: document.getElementById('btn-auth-submit-text'),
-
-  // Modals buttons
-  btnOpenGoogle: document.getElementById('btn-open-google'),
-  btnFastGuest: document.getElementById('btn-fast-guest'),
-  btnOpenForgot: document.getElementById('btn-open-forgot'),
-  btnOpenHelp: document.getElementById('btn-open-help'),
-  linkTerms: document.getElementById('link-terms'),
-  linkPrivacy: document.getElementById('link-privacy'),
-  googlePillLabel: document.getElementById('google-pill-label'),
-
-  // Modals overlays
-  modalGoogleInfo: document.getElementById('modal-google-info'),
-  btnTriggerGsiPrompt: document.getElementById('btn-trigger-gsi-prompt'),
-  modalForgot: document.getElementById('modal-forgot'),
-  modalHelp: document.getElementById('modal-help'),
-
-  // Secure Token-Verified Password Reset
-  forgotStep1: document.getElementById('forgot-step-1'),
-  forgotStep2: document.getElementById('forgot-step-2'),
-  forgotEmail: document.getElementById('forgot-email'),
-  forgotCode: document.getElementById('forgot-code'),
-  forgotNewPassword: document.getElementById('forgot-new-password'),
-  forgotErrorMsg1: document.getElementById('forgot-error-msg-1'),
-  forgotErrorMsg2: document.getElementById('forgot-error-msg-2'),
-  btnSendResetCode: document.getElementById('btn-send-reset-code'),
-  btnVerifyAndReset: document.getElementById('btn-verify-and-reset'),
-  forgotSuccessSection: document.getElementById('forgot-success-section'),
-
-  // Chatbot elements
-  btnBackToAuth: document.getElementById('btn-back-to-auth'),
-  btnToggleSoundscape: document.getElementById('btn-toggle-soundscape'),
-  iconSoundOn: document.getElementById('icon-sound-on'),
-  iconSoundOff: document.getElementById('icon-sound-off'),
-  audioStatusPip: document.getElementById('audio-status-pip'),
-  soundscapeBanner: document.getElementById('soundscape-banner'),
-  btnBannerMute: document.getElementById('btn-banner-mute'),
-  btnResetChat: document.getElementById('btn-reset-chat'),
   chatGreeting: document.getElementById('chat-greeting'),
   messagesContainer: document.getElementById('messages-container'),
   thinkingIndicator: document.getElementById('thinking-indicator'),
   chatInputForm: document.getElementById('chat-input-form'),
   chatMessageInput: document.getElementById('chat-message-input'),
-  btnSendMessage: document.getElementById('btn-send-message')
+  btnSendMessage: document.getElementById('btn-send-message'),
+  btnResetChat: document.getElementById('btn-reset-chat'),
+
+  // Settings Modal
+  btnOpenSettings: document.getElementById('btn-open-settings'),
+  modalSettings: document.getElementById('modal-settings'),
+  toggleWebSearch: document.getElementById('toggle-web-search'),
+  toggleAutoSearch: document.getElementById('toggle-auto-search'),
+  btnSettingsClearChat: document.getElementById('btn-settings-clear-chat')
 };
 
 // ============================================================================
-// 4. Modal Helpers
+// 5. Modal Helpers
 // ============================================================================
 
 function openModal(modalEl) {
@@ -435,454 +309,111 @@ document.querySelectorAll('.modal-overlay').forEach((overlay) => {
   });
 });
 
-// ============================================================================
-// 5. Auth Screen Switching & Actions
-// ============================================================================
-
-function setAuthMode(mode) {
-  state.authMode = mode;
-  audio.playHapticClick(350);
-  if (DOM.authErrorBox) DOM.authErrorBox.classList.add('hidden');
-
-  if (mode === 'signin') {
-    DOM.tabSignIn.className = 'flex-1 text-xs font-bold clay-badge-active cursor-pointer text-center';
-    DOM.tabSignUp.className = 'flex-1 text-xs font-bold cursor-pointer text-center';
-    DOM.tabSignUp.style.background = 'transparent';
-    DOM.tabSignUp.style.color = '#50677b';
-
-    DOM.authTitle.innerText = 'Welcome';
-    DOM.authSubtitle.innerText = 'Sign in to connect with your AI companion.';
-    DOM.dividerText.innerText = 'or email sign in';
-    DOM.labelPassword.innerText = 'Password';
-    DOM.inputPassword.placeholder = 'Enter your password (min 8 chars)';
-    DOM.btnAuthSubmitText.innerText = 'Sign In to Chatbot';
-
-    if (DOM.googlePillLabel) DOM.googlePillLabel.innerText = 'Sign In with Google';
-
-    DOM.fieldUsernameContainer.classList.add('hidden');
-    DOM.fieldConfirmContainer.classList.add('hidden');
-    DOM.btnOpenForgot.classList.remove('hidden');
-  } else {
-    DOM.tabSignUp.className = 'flex-1 text-xs font-bold clay-badge-active cursor-pointer text-center';
-    DOM.tabSignIn.className = 'flex-1 text-xs font-bold cursor-pointer text-center';
-    DOM.tabSignIn.style.background = 'transparent';
-    DOM.tabSignIn.style.color = '#50677b';
-
-    DOM.authTitle.innerText = 'Create Account';
-    DOM.authSubtitle.innerText = 'Join Aether Space to begin your journey.';
-    DOM.dividerText.innerText = 'or create with email';
-    DOM.labelPassword.innerText = 'Create Password (min 8 chars)';
-    DOM.inputPassword.placeholder = 'Choose a password (min 8 chars)';
-    DOM.btnAuthSubmitText.innerText = 'Create Account & Start Chat';
-
-    if (DOM.googlePillLabel) DOM.googlePillLabel.innerText = 'Create with Google';
-
-    DOM.fieldUsernameContainer.classList.remove('hidden');
-    DOM.fieldConfirmContainer.classList.remove('hidden');
-    DOM.btnOpenForgot.classList.add('hidden');
-  }
+if (DOM.btnOpenSettings && DOM.modalSettings) {
+  DOM.btnOpenSettings.addEventListener('click', () => openModal(DOM.modalSettings));
 }
 
-DOM.tabSignIn.addEventListener('click', () => setAuthMode('signin'));
-DOM.tabSignUp.addEventListener('click', () => setAuthMode('signup'));
+// ============================================================================
+// 6. Web Search Settings Sync
+// ============================================================================
 
-// Toggle Password Visibility
-DOM.btnTogglePassword.addEventListener('click', () => {
-  audio.playHapticClick(350);
-  state.showPassword = !state.showPassword;
-  DOM.inputPassword.type = state.showPassword ? 'text' : 'password';
-  if (DOM.inputConfirmPassword) {
-    DOM.inputConfirmPassword.type = state.showPassword ? 'text' : 'password';
+function updateWebSearchUI() {
+  const isEnabled = Boolean(state.webSearchEnabled);
+  if (DOM.toggleWebSearch) {
+    DOM.toggleWebSearch.checked = isEnabled;
   }
-  if (state.showPassword) {
-    DOM.iconEyeOff.classList.add('hidden');
-    DOM.iconEyeOn.classList.remove('hidden');
-  } else {
-    DOM.iconEyeOff.classList.remove('hidden');
-    DOM.iconEyeOn.classList.add('hidden');
-  }
-});
+  try {
+    localStorage.setItem('aether_web_search', isEnabled ? 'true' : 'false');
+  } catch {}
+}
 
-// Modal Triggers
-DOM.btnOpenHelp.addEventListener('click', () => openModal(DOM.modalHelp));
-DOM.linkTerms.addEventListener('click', () => openModal(DOM.modalHelp));
-DOM.linkPrivacy.addEventListener('click', () => openModal(DOM.modalHelp));
-
-// Fast Guest 1-Tap Entry
-if (DOM.btnFastGuest) {
-  DOM.btnFastGuest.addEventListener('click', () => {
-    audio.playChime(528, 1.2);
-    enterChatbot('Explorer', 'guest@aetherspace.local');
+if (DOM.toggleWebSearch) {
+  DOM.toggleWebSearch.addEventListener('change', (e) => {
+    state.webSearchEnabled = e.target.checked;
+    updateWebSearchUI();
   });
 }
 
 // ============================================================================
-// Official Google Identity Services (OAuth 2.0) Handler
+// 7. Conversation History Management
 // ============================================================================
 
-window.handleGoogleCredentialResponse = async function(response) {
-  if (!response || !response.credential) return;
-  audio.playHapticClick(450);
-  try {
-    const res = await fetch('/api/google-auth', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ credential: response.credential })
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.detail || data.error || 'Google authentication failed');
-    }
-    if (DOM.modalGoogleInfo) closeModal(DOM.modalGoogleInfo);
-    audio.playChime(528, 1.2);
-    enterChatbot(data.user?.username || 'Google User', data.user?.email || '');
-  } catch (err) {
-    showAuthError(err.message || 'Google OAuth verification failed. Please try Email & Password.');
-  }
-};
-
-DOM.btnOpenGoogle.addEventListener('click', () => {
-  if (window.google && window.google.accounts && window.google.accounts.id) {
-    try {
-      window.google.accounts.id.prompt((notification) => {
-        if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
-          openModal(DOM.modalGoogleInfo);
-        }
-      });
-    } catch {
-      openModal(DOM.modalGoogleInfo);
-    }
-  } else {
-    openModal(DOM.modalGoogleInfo);
-  }
-});
-
-if (DOM.btnTriggerGsiPrompt) {
-  DOM.btnTriggerGsiPrompt.addEventListener('click', () => {
-    if (window.google && window.google.accounts && window.google.accounts.id) {
-      window.google.accounts.id.prompt();
-    } else {
-      alert('Google Identity Services script is loading or blocked by browser extensions.');
-    }
-  });
-}
-
-// ============================================================================
-// Primary Email & Password Authentication Handler (Bcrypt & Min 8 Chars)
-// ============================================================================
-
-document.getElementById('auth-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  DOM.authErrorBox.classList.add('hidden');
-
-  const username = DOM.inputUsername.value.trim() || 'Friend';
-  const email = DOM.inputEmail.value.trim().toLowerCase();
-  const password = DOM.inputPassword.value.trim();
-  const confirmPassword = DOM.inputConfirmPassword.value.trim();
-
-  if (!email) {
-    showAuthError('Please enter your email address.');
-    return;
-  }
-
-  // Enforce strict min 8 characters requirement
-  if (!password) {
-    showAuthError('Password is required. Please enter your password.');
-    return;
-  }
-
-  if (password.length < 8) {
-    showAuthError('Password must be at least 8 characters long for account security.');
-    return;
-  }
-
-  if (state.authMode === 'signup') {
-    if (password !== confirmPassword) {
-      showAuthError('Passwords do not match. Please re-enter.');
-      return;
-    }
-  }
-
-  audio.playHapticClick(480, 0.08);
-  DOM.btnAuthSubmit.disabled = true;
-  DOM.btnAuthSubmitText.innerText = state.authMode === 'signin' ? 'Signing In...' : 'Opening Space...';
-
-  const endpoint = state.authMode === 'signup' ? '/api/register' : '/api/login';
-  const payload = state.authMode === 'signup'
-    ? { username, email, password }
-    : { email, password };
-
-  try {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.detail || data.error || 'Authentication failed');
-    }
-
-    audio.playChime(528, 1.2);
-    enterChatbot(data.user?.username || username, data.user?.email || email);
-  } catch (err) {
-    showAuthError(err.message || 'Authentication failed. Please check your credentials.');
-  } finally {
-    DOM.btnAuthSubmit.disabled = false;
-    DOM.btnAuthSubmitText.innerText = state.authMode === 'signin' ? 'Sign In to Chatbot' : 'Create Account & Start Chat';
-  }
-});
-
-function showAuthError(msg) {
-  audio.playHapticClick(260);
-  DOM.authErrorText.innerText = msg;
-  DOM.authErrorBox.classList.remove('hidden');
-}
-
-// ============================================================================
-// Secure Token-Verified Password Reset Flow
-// ============================================================================
-
-DOM.btnOpenForgot.addEventListener('click', () => {
-  DOM.forgotEmail.value = DOM.inputEmail.value;
-  DOM.forgotStep1.classList.remove('hidden');
-  DOM.forgotStep2.classList.add('hidden');
-  DOM.forgotSuccessSection.classList.add('hidden');
-  if (DOM.forgotErrorMsg1) DOM.forgotErrorMsg1.classList.add('hidden');
-  if (DOM.forgotErrorMsg2) DOM.forgotErrorMsg2.classList.add('hidden');
-  openModal(DOM.modalForgot);
-});
-
-// Step 1: Request 6-digit Code
-DOM.btnSendResetCode.addEventListener('click', async () => {
-  const email = DOM.forgotEmail.value.trim().toLowerCase();
-  if (!email) {
-    if (DOM.forgotErrorMsg1) {
-      DOM.forgotErrorMsg1.innerText = 'Please enter your registered email address.';
-      DOM.forgotErrorMsg1.classList.remove('hidden');
-    }
-    return;
-  }
-
-  audio.playHapticClick(420);
-  DOM.btnSendResetCode.disabled = true;
-  DOM.btnSendResetCode.innerText = 'Generating Secure Code...';
-  if (DOM.forgotErrorMsg1) DOM.forgotErrorMsg1.classList.add('hidden');
-
-  try {
-    const res = await fetch('/api/forgot-password/request', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email })
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.detail || 'Could not initiate password reset.');
-    }
-
-    audio.playChime(528, 0.8);
-    DOM.forgotStep1.classList.add('hidden');
-    DOM.forgotStep2.classList.remove('hidden');
-  } catch (err) {
-    if (DOM.forgotErrorMsg1) {
-      DOM.forgotErrorMsg1.innerText = err.message;
-      DOM.forgotErrorMsg1.classList.remove('hidden');
-    }
-  } finally {
-    DOM.btnSendResetCode.disabled = false;
-    DOM.btnSendResetCode.innerText = 'Send 6-Digit Reset Code';
-  }
-});
-
-// Step 2: Verify Code and Update Password with Bcrypt
-DOM.btnVerifyAndReset.addEventListener('click', async () => {
-  const email = DOM.forgotEmail.value.trim().toLowerCase();
-  const code = DOM.forgotCode.value.trim();
-  const newPassword = DOM.forgotNewPassword.value.trim();
-
-  if (!code || code.length !== 6) {
-    if (DOM.forgotErrorMsg2) {
-      DOM.forgotErrorMsg2.innerText = 'Please enter the 6-digit code sent to your email / server audit log.';
-      DOM.forgotErrorMsg2.classList.remove('hidden');
-    }
-    return;
-  }
-
-  if (!newPassword || newPassword.length < 8) {
-    if (DOM.forgotErrorMsg2) {
-      DOM.forgotErrorMsg2.innerText = 'New password must be at least 8 characters long.';
-      DOM.forgotErrorMsg2.classList.remove('hidden');
-    }
-    return;
-  }
-
-  audio.playHapticClick(450);
-  DOM.btnVerifyAndReset.disabled = true;
-  DOM.btnVerifyAndReset.innerText = 'Verifying & Encrypting...';
-  if (DOM.forgotErrorMsg2) DOM.forgotErrorMsg2.classList.add('hidden');
-
-  try {
-    const res = await fetch('/api/forgot-password/verify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, code, new_password: newPassword })
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.detail || 'Password reset failed. Invalid or expired code.');
-    }
-
-    audio.playChime(528, 1.2);
-    DOM.forgotStep2.classList.add('hidden');
-    DOM.forgotSuccessSection.classList.remove('hidden');
-
-    DOM.inputEmail.value = email;
-    DOM.inputPassword.value = newPassword;
-  } catch (err) {
-    if (DOM.forgotErrorMsg2) {
-      DOM.forgotErrorMsg2.innerText = err.message;
-      DOM.forgotErrorMsg2.classList.remove('hidden');
-    }
-  } finally {
-    DOM.btnVerifyAndReset.disabled = false;
-    DOM.btnVerifyAndReset.innerText = 'Verify & Update Password';
-  }
-});
-
-// ============================================================================
-// 6. Chatbot Screen Logic
-// ============================================================================
-
-function enterChatbot(username, email) {
-  state.currentUser = { username: username || 'Friend', email: email || '' };
-  state.screen = 'chatbot';
-
-  // Save session for automatic re-entry
-  try {
-    localStorage.setItem('aether_session', JSON.stringify(state.currentUser));
-  } catch {}
-
-  DOM.authScreen.classList.add('hidden');
-  DOM.chatbotScreen.classList.remove('hidden');
-
-  const greeting = getGreeting();
-  DOM.chatGreeting.innerText = `${greeting}, ${state.currentUser.username}!`;
-  DOM.chatMessageInput.placeholder = `Message Aether, ${state.currentUser.username}...`;
-
-  loadChatHistory();
-}
-
-DOM.btnBackToAuth.addEventListener('click', () => {
-  audio.playHapticClick(260);
-  try {
-    localStorage.removeItem('aether_session');
-  } catch {}
-  if (state.ambientAudioOn) {
-    toggleAmbientSoundscape();
-  }
-  state.screen = 'auth';
-  DOM.chatbotScreen.classList.add('hidden');
-  DOM.authScreen.classList.remove('hidden');
-});
-
-// Ambient Audio Soundscape Toggle
-function toggleAmbientSoundscape() {
-  state.ambientAudioOn = !state.ambientAudioOn;
-  audio.playHapticClick(state.ambientAudioOn ? 440 : 280);
-
-  if (state.ambientAudioOn) {
-    audio.playSoundscape();
-    DOM.iconSoundOff.classList.add('hidden');
-    DOM.iconSoundOn.classList.remove('hidden');
-    DOM.btnToggleSoundscape.className = 'clay-badge-active flex items-center justify-center cursor-pointer';
-    DOM.btnToggleSoundscape.style.width = '40px';
-    DOM.btnToggleSoundscape.style.height = '40px';
-    DOM.btnToggleSoundscape.style.borderRadius = '16px';
-    DOM.btnToggleSoundscape.style.border = 'none';
-
-    DOM.audioStatusPip.style.backgroundColor = '#4bb390';
-    DOM.audioStatusPip.style.boxShadow = '0 0 8px #4bb390';
-    DOM.audioStatusPip.classList.add('animate-pulse');
-    DOM.soundscapeBanner.classList.remove('hidden');
-  } else {
-    audio.stopSoundscape();
-    DOM.iconSoundOff.classList.remove('hidden');
-    DOM.iconSoundOn.classList.add('hidden');
-    DOM.btnToggleSoundscape.className = 'clay-surface-sm flex items-center justify-center cursor-pointer';
-    DOM.btnToggleSoundscape.style.width = '40px';
-    DOM.btnToggleSoundscape.style.height = '40px';
-    DOM.btnToggleSoundscape.style.borderRadius = '16px';
-    DOM.btnToggleSoundscape.style.border = 'none';
-    DOM.btnToggleSoundscape.style.color = '#4a637a';
-
-    DOM.audioStatusPip.style.backgroundColor = '#52a6ba';
-    DOM.audioStatusPip.style.boxShadow = '0 0 6px #52a6ba';
-    DOM.audioStatusPip.classList.remove('animate-pulse');
-    DOM.soundscapeBanner.classList.add('hidden');
-  }
-}
-
-DOM.btnToggleSoundscape.addEventListener('click', toggleAmbientSoundscape);
-DOM.btnBannerMute.addEventListener('click', toggleAmbientSoundscape);
-
-// Reset / Clear Conversation
-DOM.btnResetChat.addEventListener('click', async () => {
-  audio.playHapticClick(260);
-  try {
-    if (state.currentUser.email) {
-      await fetch(`/api/history?email=${encodeURIComponent(state.currentUser.email)}`, {
-        method: 'DELETE'
-      });
-    }
-  } catch {}
-
-  const greeting = getGreeting();
-  state.messages = [
-    {
-      id: `welcome-${Date.now()}`,
-      role: 'assistant',
-      content: `${greeting}, ${state.currentUser.username}! Fresh slate. What are we diving into today?`,
-      timestamp: getISTFormattedTime()
-    }
-  ];
-  renderMessages();
-});
-
-// Load History from Python Backend
+// Load Chat History from Python Backend or initialize with fresh greeting
 async function loadChatHistory() {
   try {
-    if (state.currentUser.email) {
-      const res = await fetch(`/api/history?email=${encodeURIComponent(state.currentUser.email)}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (data.history && data.history.length > 0) {
-          state.messages = data.history.map((h) => ({
-            id: `hist-${h.id}`,
-            role: h.role,
-            content: h.message,
-            timestamp: h.created_at || getISTFormattedTime()
-          }));
-          renderMessages();
-          return;
-        }
+    const res = await apiFetch('/api/history');
+    if (res.ok) {
+      const data = await res.json();
+      if (data.history && data.history.length > 0) {
+        state.messages = data.history.map((h) => ({
+          id: `hist-${h.id}`,
+          role: h.role,
+          content: h.message,
+          timestamp: formatDisplayTime(h.created_at)
+        }));
+        renderMessages('bottom');
+        return;
       }
     }
   } catch {}
 
-  const greeting = getGreeting();
+  // When clean or refreshed, display exactly: "Hello! What are we diving into today."
   state.messages = [
     {
       id: 'welcome-init',
       role: 'assistant',
-      content: `${greeting}, ${state.currentUser.username}! 🌅 I'm Aether, your mindful AI focus and daily guidance companion. How can I support your thoughts, day planning, or studies today?`,
+      content: 'Hello! What are we diving into today.',
       timestamp: getISTFormattedTime()
     }
   ];
-  renderMessages();
+  renderMessages('bottom');
 }
 
-// Render Messages to DOM
+// Reset / Refresh Conversation Button in Header
+if (DOM.btnResetChat) {
+  DOM.btnResetChat.addEventListener('click', async () => {
+    audio.playHapticClick(260);
+    try {
+      await apiFetch('/api/history', { method: 'DELETE' });
+    } catch {}
+
+    state.messages = [
+      {
+        id: `welcome-${Date.now()}`,
+        role: 'assistant',
+        content: 'Hello! What are we diving into today.',
+        timestamp: getISTFormattedTime()
+      }
+    ];
+    renderMessages('bottom');
+  });
+}
+
+// Action inside Settings Modal: Clear Conversation History
+if (DOM.btnSettingsClearChat) {
+  DOM.btnSettingsClearChat.addEventListener('click', async () => {
+    audio.playHapticClick(280);
+    try {
+      await apiFetch('/api/history', { method: 'DELETE' });
+    } catch {}
+
+    state.messages = [
+      {
+        id: `welcome-${Date.now()}`,
+        role: 'assistant',
+        content: 'Hello! What are we diving into today.',
+        timestamp: getISTFormattedTime()
+      }
+    ];
+    renderMessages('bottom');
+    closeModal(DOM.modalSettings);
+  });
+}
+
+// ============================================================================
+// 8. Message Rendering & Top-Of-Reply Auto-Scroll
+// ============================================================================
+
 function renderMessages(scrollMode = 'bottom') {
   const previousScrollTop = DOM.messagesContainer.scrollTop;
   DOM.messagesContainer.innerHTML = '';
@@ -891,41 +422,37 @@ function renderMessages(scrollMode = 'bottom') {
     const isUser = msg.role === 'user';
     const msgDiv = document.createElement('div');
     msgDiv.id = msg.id;
-    msgDiv.className = `flex flex-col ${isUser ? 'items-end' : 'items-start'} gap-1`;
+    msgDiv.className = `flex flex-col gap-1 ${isUser ? 'items-end' : 'items-start'}`;
 
     const bubble = document.createElement('div');
-    bubble.style.maxWidth = '88%';
-    bubble.style.padding = '14px';
-    bubble.style.borderRadius = '16px';
-    bubble.style.fontSize = '12px';
-    bubble.style.fontWeight = '600';
-    bubble.style.lineHeight = '1.625';
-
     if (isUser) {
-      bubble.className = 'clay-badge-active rounded-br-xs';
-      bubble.style.whiteSpace = 'pre-wrap';
+      bubble.className = 'bubble-user clay-badge-active';
       bubble.innerText = msg.content;
     } else {
-      bubble.className = 'clay-surface-sm rounded-bl-xs';
-      bubble.style.color = '#304557';
+      bubble.className = 'bubble-bot clay-surface-sm';
       bubble.innerHTML = renderFormattedContent(msg.content);
     }
 
     const meta = document.createElement('div');
-    meta.className = 'flex items-center gap-2';
-    meta.style.padding = '0 8px';
-    meta.style.fontSize = '10px';
-    meta.style.color = '#71879a';
-    meta.style.fontWeight = '500';
+    meta.className = 'flex items-center gap-2 px-1 text-[10px] text-subtle-debossed font-semibold';
+    meta.style.color = '#73899d';
 
-    const timeLabel = document.createElement('span');
-    timeLabel.innerText = `${isUser ? state.currentUser.username : 'Aether'} · ${msg.timestamp}`;
-    meta.appendChild(timeLabel);
+    const timeSpan = document.createElement('span');
+    timeSpan.innerText = `${isUser ? 'You' : 'Aether'} · ${formatDisplayTime(msg.timestamp)}`;
+    meta.appendChild(timeSpan);
+
+    // If response was grounded with real-time web search, render badge
+    if (!isUser && (msg.webSearchUsed || msg.source === 'web_search' || msg.source === 'gemini+web')) {
+      const webBadge = document.createElement('span');
+      webBadge.className = 'badge-web-grounded';
+      webBadge.innerHTML = '🌐 Web Search';
+      webBadge.title = 'Answer grounded in real-time web search';
+      meta.appendChild(webBadge);
+    }
 
     if (!isUser) {
       const actions = document.createElement('div');
-      actions.className = 'flex items-center gap-1.5';
-      actions.style.marginLeft = '4px';
+      actions.className = 'flex items-center gap-1.5 ml-1';
 
       // Text-To-Speech Button
       const speakBtn = document.createElement('button');
@@ -972,7 +499,7 @@ function renderMessages(scrollMode = 'bottom') {
   if (scrollMode === 'preserve') {
     DOM.messagesContainer.scrollTop = previousScrollTop;
   } else if (typeof scrollMode === 'string' && scrollMode !== 'bottom') {
-    // When chatbot replies, smoothly stay at the top of the reply
+    // Top-Of-Reply Auto-Scroll: stays at the beginning of the newly arrived chatbot reply
     const scrollToTarget = () => {
       const targetEl = document.getElementById(scrollMode);
       if (targetEl) {
@@ -1030,7 +557,10 @@ function handleCopy(id, text) {
   }, 2000);
 }
 
-// Send Message Handler
+// ============================================================================
+// 9. Send Message Handler
+// ============================================================================
+
 async function sendMessage(textToSend) {
   const message = (textToSend || DOM.chatMessageInput.value).trim();
   if (!message || state.isLoading) return;
@@ -1058,18 +588,25 @@ async function sendMessage(textToSend) {
       content: m.content
     }));
 
-    const response = await fetch('/api/chat', {
+    const response = await apiFetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         message: userMsg.content,
-        username: state.currentUser.username,
-        email: state.currentUser.email,
-        history: historyPayload
+        username: 'User',
+        history: historyPayload,
+        web_search: state.webSearchEnabled
       })
     });
 
-    if (!response.ok) throw new Error('Server response failed');
+    if (!response.ok) {
+      let serverErr = 'Server response failed';
+      try {
+        const errJson = await response.json();
+        if (errJson && errJson.detail) serverErr = errJson.detail;
+      } catch {}
+      throw new Error(serverErr);
+    }
 
     const data = await response.json();
     audio.playChime(528, 1.0);
@@ -1077,16 +614,22 @@ async function sendMessage(textToSend) {
     const botMsg = {
       id: `bot-${Date.now()}`,
       role: 'assistant',
-      content: data.reply || `${getGreeting()}, ${state.currentUser.username}! How else can I help?`,
-      timestamp: getISTFormattedTime()
+      content: data.reply || 'Hello! What are we diving into today.',
+      timestamp: getISTFormattedTime(),
+      source: data.source || 'gemini',
+      webSearchUsed: Boolean(data.web_search_used || data.source === 'web_search')
     };
     state.messages.push(botMsg);
-  } catch {
+  } catch (err) {
     audio.playHapticClick(280);
+    let errorContent = `⚠️ Could not reach Python backend server (port 8000). Please ensure 'run.bat' or 'python main.py' is running.`;
+    if (err && err.message && !err.message.includes('fetch') && !err.message.includes('NetworkError')) {
+      errorContent = `⚠️ ${err.message}`;
+    }
     const fallbackMsg = {
       id: `bot-fb-${Date.now()}`,
       role: 'assistant',
-      content: `⚠️ Could not reach Python backend server (port 8000). Please ensure server.py is running.`,
+      content: errorContent,
       timestamp: getISTFormattedTime()
     };
     state.messages.push(fallbackMsg);
@@ -1102,34 +645,24 @@ async function sendMessage(textToSend) {
   }
 }
 
-DOM.chatInputForm.addEventListener('submit', (e) => {
-  e.preventDefault();
-  sendMessage();
-});
-
-// Quick Focus Suggestion Chips
-document.querySelectorAll('.chip-btn').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const prompt = btn.getAttribute('data-prompt');
-    if (prompt) {
-      audio.playHapticClick(400);
-      sendMessage(prompt);
-    }
+if (DOM.chatInputForm) {
+  DOM.chatInputForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    sendMessage();
   });
-});
+}
 
-// Initialize default Auth mode to 'signin'
-setAuthMode('signin');
+// ============================================================================
+// 10. Initialization
+// ============================================================================
 
-// Auto-restore previous user session if available
-(function restoreSession() {
-  try {
-    const saved = localStorage.getItem('aether_session');
-    if (saved) {
-      const u = JSON.parse(saved);
-      if (u && (u.username || u.email)) {
-        enterChatbot(u.username, u.email);
-      }
-    }
-  } catch {}
-})();
+function initChatbot() {
+  const greeting = getGreeting();
+  if (DOM.chatGreeting) {
+    DOM.chatGreeting.innerText = greeting;
+  }
+  updateWebSearchUI();
+  loadChatHistory();
+}
+
+initChatbot();

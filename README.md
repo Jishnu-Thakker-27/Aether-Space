@@ -1,13 +1,14 @@
 # 🌟 Aether Space — AI Chatbot Companion
 ### FastAPI + Vite Architecture
 
-A full-stack, tactile conversational AI companion application designed for mindfulness, focus, and daily guidance with a claymorphic design and high-performance modern web framework architecture.
+A full-stack, tactile conversational AI companion application designed for mindfulness, study, daily guidance, and real-time knowledge retrieval. Features an authentic claymorphic design system, high-performance FastAPI backend, Google Gemini API integration, and conflict-free port management.
 
 - **Frontend:** Semantic HTML5 + Pure CSS3 (Claymorphic Design System) + Vanilla JavaScript (ES6+) bundled with **Vite**
 - **Backend:** **FastAPI** + **Uvicorn** with automatic OpenAPI/Swagger documentation (`/docs`)
-- **AI Engine:** Google Gemini API (via `google-genai` SDK with sub-second `gemini-3.1-flash-lite` and instant fast-path)
-- **Database:** Dual-Engine Relational Architecture: MySQL with automated SQLite local fallback (`chatbot_local.db`)
-- **Audio Engine:** Browser Web Audio API (432Hz ambient soundscapes, haptic pops, Tibetan singing bowl chime)
+- **AI Engine:** Google Gemini API (via `google-genai` SDK with sub-second `gemini-3.1-flash-lite` and instant fast-path responder)
+- **Real-Time Web Grounding:** Multi-tier live internet search (DuckDuckGo News/Web + Wikipedia) for post-cutoff events and live news
+- **Database:** SQLite with Write-Ahead Logging (WAL mode) for concurrency and zero-configuration local persistence (`chatbot_local.db`)
+- **Audio Engine:** Browser Web Audio API (432Hz ambient soundscapes, tactile haptic pops, Tibetan singing bowl completion chimes, and browser TTS)
 
 ---
 
@@ -15,19 +16,22 @@ A full-stack, tactile conversational AI companion application designed for mindf
 
 ```
 Aether Space/
-├── index.html              # Frontend user interface (Auth & Chatbot screens)
-├── style.css               # Complete claymorphic stylesheet (pure CSS)
+├── index.html              # Frontend user interface (Single-screen claymorphic chatbot)
+├── style.css               # Complete claymorphic stylesheet (100% pure CSS)
 ├── app.js                  # Frontend logic, Web Audio engine, IST time, & REST client
 ├── main.py                 # FastAPI backend application with Uvicorn & OpenAPI docs
-├── server.py               # Server runner alias (runs FastAPI / Uvicorn)
+├── server.py               # Server runner alias (runs FastAPI / Uvicorn with port conflict auto-fix)
+├── port_manager.py         # Smart port manager (auto-frees occupied ports & prevents conflicts)
+├── web_search_service.py   # Multi-tier real-time web search grounding service
 ├── vite.config.js          # Vite build & development server configuration (proxies /api)
 ├── package.json            # Node/Vite dependency configuration
-├── database.py             # Dual-engine database persistence (MySQL + SQLite WAL mode)
-├── ai_service.py           # Google Gemini AI client with instant fast-path & clean formatting
+├── database.py             # SQLite WAL-mode chat history persistence
+├── ai_service.py           # Google Gemini AI client with instant fast-path, web grounding & clean formatting
 ├── setup_database.sql      # Optional MySQL schema creation script
-├── requirements.txt        # Python dependencies (fastapi, uvicorn, google-genai, etc.)
-├── run.bat                 # One-click Windows launch script (starts server & opens browser)
-├── .env                    # Environment variables (GEMINI_API_KEY, MySQL credentials)
+├── requirements.txt        # Python dependencies (fastapi, uvicorn, google-genai, ddgs, etc.)
+├── run.bat                 # One-click Windows launch script (clears port 8000, starts server & opens browser)
+├── dev.bat                 # Development launch script (runs Vite dev server + FastAPI backend)
+├── .env                    # Environment variables (GEMINI_API_KEY)
 ├── .env.example            # Environment variables template
 ├── chatbot_local.db        # SQLite database for zero-configuration local development
 └── README.md               # Project documentation & setup instructions
@@ -40,21 +44,13 @@ Aether Space/
 ### 1. Prerequisites
 - **Python 3.10+** installed
 - **Node.js (v18+)** installed
-- Optional: **MySQL Server** (if not installed, the app automatically uses local SQLite with zero setup!)
 
 ### 2. Configure Environment (`.env`)
 Create or edit `.env` in the root directory:
 
 ```env
-# 1. Google Gemini API Key (Get a free key from https://aistudio.google.com/)
+# Google Gemini API Key (Get a free key from https://aistudio.google.com/)
 GEMINI_API_KEY=your_actual_gemini_api_key
-
-# 2. Local MySQL Database Credentials (Optional)
-DB_HOST=localhost
-DB_PORT=3306
-DB_USER=root
-DB_PASSWORD=your_mysql_password
-DB_NAME=chatbot_db
 PORT=8000
 ```
 
@@ -77,18 +73,18 @@ npm install
 #### Option A: One-Click Launch (Windows)
 Double-click `run.bat` or run:
 ```bash
-python main.py
+python server.py
 ```
 * **Frontend UI:** `http://127.0.0.1:8000`
 * **Swagger API Documentation:** `http://127.0.0.1:8000/docs`
 * **ReDoc Documentation:** `http://127.0.0.1:8000/redoc`
 
 #### Option B: Full-Stack Development Mode (FastAPI + Vite Dev Server)
-1. **Start FastAPI Backend:**
+1. Double-click `dev.bat` or run:
    ```bash
-   python main.py 8000
+   python server.py 8000
    ```
-2. **Start Vite Dev Server with HMR:**
+2. Start Vite Dev Server with HMR:
    ```bash
    npm run dev
    ```
@@ -97,7 +93,7 @@ python main.py
 #### Option C: Production Build
 ```bash
 npm run build
-python main.py
+python server.py
 ```
 Vite compiles optimized production assets into `dist/`, which FastAPI automatically serves on port 8000.
 
@@ -109,7 +105,7 @@ Vite compiles optimized production assets into `dist/`, which FastAPI automatica
    - Asynchronous request handling with Uvicorn.
    - Pydantic schema validation for strict type safety.
    - Interactive Swagger UI (`/docs`) and ReDoc (`/redoc`) API explorer.
-   - Complete REST API: `/api/register`, `/api/login`, `/api/google-auth`, `/api/phone-auth`, `/api/reset-password`, `/api/chat`, and `/api/history`.
+   - Clean REST API: `/api/health`, `/api/chat`, and `/api/history`.
 
 2. **Vite Modern Frontend Tooling:**
    - Instant cold server start with Hot Module Replacement (HMR).
@@ -118,25 +114,30 @@ Vite compiles optimized production assets into `dist/`, which FastAPI automatica
 
 3. **Claymorphic UI Aesthetic:**
    - 3D tactile clay buttons, recessed inset input fields, and smooth debossed text shadows.
-   - Animated custom 3D clay avatar with headphones, cheerful expressions, and online indicator pip.
+   - Custom animated 3D clay avatar with headphones and online status pip.
+   - Centered time-detected greetings (*"Good evening!!!"*, *"Good morning!!!"*, *"Good afternoon!!!"*).
    - Responsive card container that scales effortlessly between desktop laptops and mobile viewports.
 
-4. **Enterprise-Grade Authentication & Security:**
-   - **Bcrypt Password Hashing:** Passwords hashed with salted bcrypt (rounds=12). Passwords are never stored plain-text or in browser `localStorage`.
-   - **Token-Verified Password Reset:** 2-step reset flow requiring a cryptographically random 6-digit verification code with 10-minute validity, eliminating unauthorized account takeovers.
-   - **Official Google OAuth 2.0:** Integrated with Google Identity Services (GSI). Users authenticate on Google's domain; backend verifies signed ID tokens without collecting user passwords.
-   - **Strict Password Rules:** Minimum 8 characters enforced on both frontend and backend Pydantic schemas.
-   - **Server-Side API Key Isolation:** `GEMINI_API_KEY` is strictly confined to server-side environment variables and is never exposed to client-side scripts.
-   - **WCAG 2.1 Accessibility:** Viewport metadata allows pinch-to-zoom for responsive accessibility compliance.
+4. **Real-Time Web Search Grounding:**
+   - Multi-tier live internet retrieval (DuckDuckGo News/Web + Wikipedia API) for questions beyond training cutoff date.
+   - Intelligent context isolation: standalone queries are queried directly without keyword leakage from prior conversation turns.
+   - Direct, authoritative responses with zero robotic deflection phrases and zero bracketed citation markers.
+   - Quick settings toggle in the Settings modal (`⚙️`).
 
 5. **Sub-Second AI Inference & IST Sync:**
    - Prioritized `gemini-3.1-flash-lite` responding in ~0.7s - 1.0s.
    - Sub-30ms instant fast-path for conversational greetings (*"hi"*, *"how are you"*, *"what can you do"*).
    - Strict Indian Standard Time (IST, UTC+5:30) calculations for daily greetings.
-   - Clean markdown output without raw hash symbols (`#`) or awkward personalizations.
+   - Clean markdown formatting without artificial meta-labels or raw hash symbols.
 
 6. **Integrated Web Audio Engine:**
    - **Haptic Clicks:** Client-side oscillator clicks synthesized on keypresses and button taps.
-   - **Meditation Chime:** 432Hz sine tone with harmonic 5th overtone and bandpass filter on auth success.
-   - **Ambient Soundscape:** Continuous 432Hz/438Hz binaural theta brainwave audio generator for deep focus.
+   - **Meditation Chime:** 528Hz Solfeggio tone with harmonic 5th overtone and bandpass filter on response arrival.
    - **Text-to-Speech (TTS):** Browser SpeechSynthesis utterance integration on every assistant message.
+
+7. **Conflict-Free Smart Port Management:**
+   - **Zero "Port Already in Use" Errors:** Automatically detects whether port 8000 is occupied by a stale process and frees it cleanly on startup.
+   - **Seamless Windows Launch:** `run.bat` and `dev.bat` automatically resolve socket conflicts and launch the server cleanly.
+
+8. **Top-Of-Reply Auto-Scroll:**
+   - On receiving long AI responses, the viewport automatically positions the user at the top of the incoming reply so reading begins immediately without manual scrolling.

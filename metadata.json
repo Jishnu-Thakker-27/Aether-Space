@@ -1,6 +1,6 @@
 {
-  "name": "Aether Space - Tactile Sound & Mind",
-  "description": "Claymorphic tactile sound, spatial audio, and mindfulness experience with soothing soundscapes and interactive haptic controls.",
+  "name": "Aether Space AI Chatbot",
+  "description": "Claymorphic tactile conversational AI companion with real-time web search grounding, ambient focus soundscapes, and conflict-free FastAPI backend.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
