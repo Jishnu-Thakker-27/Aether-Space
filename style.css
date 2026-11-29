@@ -7,16 +7,16 @@
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 
 :root {
-  --clay-base: #c5d2dc;
-  --clay-light: #e5f0fa;
-  --clay-shadow: #9eafbe;
-  --clay-dark-shadow: #889ba9;
-  --clay-inset-light: rgba(255, 255, 255, 0.7);
-  --clay-inset-dark: rgba(144, 163, 178, 0.45);
-  --clay-accent-cyan: #5fa5b8;
-  --clay-text-primary: #304557;
-  --clay-text-secondary: #657b90;
-  --clay-text-muted: #8195a6;
+  --clay-base: #9bb0c2;
+  --clay-light: #f0f6fc;
+  --clay-shadow: #7e94a5;
+  --clay-dark-shadow: #708595;
+  --clay-inset-light: rgba(255, 255, 255, 0.85);
+  --clay-inset-dark: rgba(125, 145, 162, 0.45);
+  --clay-accent-cyan: #4ba3b8;
+  --clay-text-primary: #1c3346;
+  --clay-text-secondary: #4a647a;
+  --clay-text-muted: #627c92;
 }
 
 * {
@@ -26,15 +26,19 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-body {
-  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  background-color: var(--clay-base);
-  color: #3f556b;
-  user-select: none;
-  min-height: 100vh;
+html, body {
+  height: 100%;
   margin: 0;
   padding: 0;
   overflow-x: hidden;
+}
+
+body {
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: linear-gradient(135deg, #9bb0c2 0%, #879ea0 50%, #7d93a4 100%);
+  color: #1e3549;
+  user-select: none;
+  min-height: 100vh;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -240,12 +244,13 @@ body {
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  padding: 8px;
+  padding: 10px;
+  box-sizing: border-box;
 }
 
 @media (min-width: 640px) {
   .app-wrapper {
-    padding: 24px;
+    padding: 20px 24px;
   }
 }
 
@@ -255,17 +260,15 @@ body {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
+  background: linear-gradient(145deg, #e5eef6, #d3e1ec);
+  box-shadow: 
+    16px 16px 32px #738a9b,
+    -14px -14px 28px #f1f8fd,
+    inset 1px 1px 2px rgba(255, 255, 255, 0.9);
+  border-radius: 36px;
+  padding: 12px;
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
   transition: all 0.3s ease;
-}
-
-@media (min-width: 640px) {
-  .main-clay-card {
-    background: linear-gradient(145deg, #d0dde8, #bccad4);
-    box-shadow: 10px 10px 20px #a4b5c4, -10px -10px 20px #e6f1fa;
-    border-radius: 36px;
-    padding: 12px;
-    border: 1px solid rgba(255, 255, 255, 0.3);
-  }
 }
 
 /* ==========================================================================
@@ -354,16 +357,17 @@ body {
 .messages-scroll {
   flex: 1 1 0%;
   overflow-y: auto;
-  padding: 0 4px;
+  overflow-x: hidden;
+  padding: 10px 14px 14px 14px;
   margin-bottom: 8px;
-  max-height: 380px;
+  max-height: 480px;
   scroll-behavior: smooth;
   position: relative;
 }
 
 @media (min-width: 640px) {
   .messages-scroll {
-    max-height: 440px;
+    max-height: 520px;
   }
 }
 
@@ -375,11 +379,11 @@ body {
   background: transparent;
 }
 .messages-scroll::-webkit-scrollbar-thumb {
-  background: #aab9c7;
+  background: #9ab0c2;
   border-radius: 9999px;
 }
 .messages-scroll::-webkit-scrollbar-thumb:hover {
-  background: #8b9ea0;
+  background: #7e96a8;
 }
 
 /* Modals */
@@ -387,8 +391,8 @@ body {
   position: fixed;
   inset: 0;
   z-index: 50;
-  background-color: rgba(0, 0, 0, 0.4);
-  backdrop-filter: blur(4px);
+  background-color: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(5px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -398,12 +402,13 @@ body {
 .modal-content {
   width: 100%;
   max-width: 384px;
-  background: linear-gradient(145deg, #d0dde8, #bccad4);
-  box-shadow: 10px 10px 20px #a4b5c4, -10px -10px 20px #e6f1fa;
+  background: linear-gradient(145deg, #e4eff7, #d2dfeb);
+  box-shadow: 14px 14px 28px #738a9b, -14px -14px 28px #f1f8fd;
   border-radius: 24px;
   padding: 24px;
   position: relative;
   animation: modal-enter 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  border: 1.5px solid rgba(255, 255, 255, 0.7);
 }
 
 @keyframes modal-enter {
@@ -428,13 +433,14 @@ input[type="tel"] {
   font-family: inherit;
   font-size: 14px;
   font-weight: 600;
-  color: #304557;
+  color: #1e3549;
   width: 100%;
 }
 
 input::placeholder {
-  color: #8195a6;
+  color: #4a6378 !important;
   font-weight: 500;
+  opacity: 0.95;
 }
 
 /* Hidden Utility */
@@ -540,33 +546,164 @@ input::placeholder {
    Chatbot Message Bubbles (Tactile User & Assistant Styles)
    ========================================================================== */
 
+/* User bubble: Solid vibrant teal gradient with crisp white text matching send button */
 .bubble-user {
-  background: linear-gradient(135deg, #5fb5c9, #478ea0) !important;
+  background: linear-gradient(135deg, #4ba3b8, #357f92) !important;
   color: #ffffff !important;
   border-radius: 18px 18px 4px 18px !important;
   padding: 10px 18px !important;
-  max-width: 85% !important;
+  max-width: 82% !important;
   font-size: 13.5px !important;
   font-weight: 600 !important;
-  line-height: 1.45 !important;
-  box-shadow: inset 1px 1px 2px rgba(255, 255, 255, 0.4), 0 3px 8px rgba(71, 142, 160, 0.35) !important;
+  line-height: 1.48 !important;
+  box-shadow: 
+    0 4px 12px rgba(53, 127, 146, 0.35),
+    inset 1px 1px 2px rgba(255, 255, 255, 0.45) !important;
+  border: 1px solid rgba(255, 255, 255, 0.25) !important;
   word-break: break-word !important;
   white-space: pre-wrap !important;
   display: inline-block !important;
 }
 
+/* Assistant bubble: Soft, tactile clay style */
 .bubble-bot {
-  background: linear-gradient(145deg, #d3e1ec, #b8c7d3) !important;
-  color: #273e52 !important;
+  background: linear-gradient(145deg, #f0f6fa, #dce7f1) !important;
+  color: #1a3042 !important;
   border-radius: 18px 18px 18px 4px !important;
   padding: 14px 18px !important;
-  max-width: 92% !important;
-  font-size: 13px !important;
+  max-width: 90% !important;
+  font-size: 13.5px !important;
   font-weight: 500 !important;
-  line-height: 1.55 !important;
-  box-shadow: 6px 6px 14px #a8b9c8, -6px -6px 14px #e2edf6, inset 1px 1px 1px rgba(255, 255, 255, 0.6) !important;
-  border: 1px solid rgba(255, 255, 255, 0.35) !important;
+  line-height: 1.6 !important;
+  box-shadow: 
+    6px 6px 14px #a8bac8,
+    -6px -6px 14px #f2f8fc,
+    inset 1px 1px 2px rgba(255, 255, 255, 0.8) !important;
+  border: 1px solid rgba(255, 255, 255, 0.65) !important;
   word-break: break-word !important;
 }
+
+/* Message Meta & Timestamp: Darkened with raised contrast */
+.message-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #3d556a;
+}
+
+/* ==========================================================================
+   Suggestion Chips & Empty State Components
+   ========================================================================== */
+
+.clay-suggestion-chip {
+  background: linear-gradient(145deg, #d8e5f0, #c3d2df);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  border-radius: 16px;
+  padding: 12px 14px;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+  box-shadow: 
+    5px 5px 12px #9fb2c2,
+    -5px -5px 12px #f2f8fd,
+    inset 1px 1px 1px rgba(255, 255, 255, 0.8);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #243b4e;
+  font-size: 12.5px;
+  font-weight: 600;
+  outline: none;
+  min-width: 0;
+}
+
+.clay-suggestion-chip .chip-label {
+  white-space: normal;
+  line-height: 1.25;
+  text-overflow: clip;
+  overflow: visible;
+  word-break: normal;
+}
+
+@media (max-width: 400px) {
+  .clay-suggestion-chip {
+    padding: 10px 10px;
+    gap: 7px;
+    font-size: 11.5px;
+  }
+}
+
+.clay-suggestion-chip:hover {
+  transform: translateY(-2px);
+  background: linear-gradient(145deg, #e0ecf7, #cbd9e6);
+  box-shadow: 
+    7px 7px 16px #94a8b8,
+    -7px -7px 16px #f6fbff;
+  color: #11283a;
+}
+
+.clay-suggestion-chip:active {
+  transform: scale(0.96) !important;
+  box-shadow: 
+    inset 2px 2px 5px #9cb0c0,
+    inset -2px -2px 5px #eef5fb !important;
+}
+
+/* ==========================================================================
+   Motion & Animation: Message Fade-Up, Typing Bounce, Button Press
+   ========================================================================== */
+
+@keyframes message-fade-up {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.message-enter {
+  animation: message-fade-up 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Three-dot typing animation */
+.typing-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background-color: #4ba3b8;
+  box-shadow: 0 0 6px rgba(75, 163, 184, 0.55);
+  animation: typing-bounce 1.2s infinite ease-in-out;
+}
+
+.typing-dot:nth-child(1) { animation-delay: 0ms; }
+.typing-dot:nth-child(2) { animation-delay: 180ms; }
+.typing-dot:nth-child(3) { animation-delay: 360ms; }
+
+@keyframes typing-bounce {
+  0%, 80%, 100% {
+    transform: scale(0.7);
+    opacity: 0.4;
+  }
+  40% {
+    transform: scale(1.15) translateY(-4px);
+    opacity: 1;
+  }
+}
+
+/* Universal tactile button press-down effect */
+button:active,
+.clay-surface-sm:active,
+.clay-button-cyan:active,
+.clay-card-pill:active {
+  transform: scale(0.96) !important;
+  transition: transform 0.08s ease;
+}
+
 
 

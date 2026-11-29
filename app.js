@@ -101,6 +101,26 @@ const state = {
   copiedId: null
 };
 
+// Global AbortController for instantly halting in-flight chat requests on refresh
+let currentAbortController = null;
+
+function abortActiveRequest() {
+  if (currentAbortController) {
+    try {
+      currentAbortController.abort();
+    } catch {}
+    currentAbortController = null;
+  }
+  state.isLoading = false;
+  if (DOM.thinkingIndicator) {
+    DOM.thinkingIndicator.classList.add('hidden');
+  }
+  if ('speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+    state.speakingId = null;
+  }
+}
+
 // Formats time in Indian Standard Time (IST, UTC+5:30)
 function getISTFormattedTime() {
   const now = new Date();
@@ -139,12 +159,12 @@ function getISTHour() {
   return new Date(istDateString).getHours();
 }
 
-// Dynamic greeting calculated in IST (No names, just "Good morning!!!", "Good afternoon!!!", "Good evening!!!")
+// Dynamic greeting calculated in IST: Title-cased ("Good Morning.", "Good Afternoon.", "Good Evening.")
 function getGreeting() {
   const hour = getISTHour();
-  if (hour >= 4 && hour < 12) return 'Good morning!!!';
-  if (hour >= 12 && hour < 17) return 'Good afternoon!!!';
-  return 'Good evening!!!';
+  if (hour >= 4 && hour < 12) return 'Good Morning.';
+  if (hour >= 12 && hour < 17) return 'Good Afternoon.';
+  return 'Good Evening.';
 }
 
 function escapeHtml(str) {
@@ -264,7 +284,9 @@ function renderFormattedContent(content) {
 // ============================================================================
 
 const DOM = {
+  heroWelcomeArea: document.getElementById('hero-welcome-area'),
   chatGreeting: document.getElementById('chat-greeting'),
+  chatSubtitle: document.getElementById('chat-subtitle'),
   messagesContainer: document.getElementById('messages-container'),
   thinkingIndicator: document.getElementById('thinking-indicator'),
   chatInputForm: document.getElementById('chat-input-form'),
@@ -338,7 +360,7 @@ if (DOM.toggleWebSearch) {
 // 7. Conversation History Management
 // ============================================================================
 
-// Load Chat History from Python Backend or initialize with fresh greeting
+// Load Chat History from Python Backend or initialize with empty welcoming hero
 async function loadChatHistory() {
   try {
     const res = await apiFetch('/api/history');
@@ -357,34 +379,24 @@ async function loadChatHistory() {
     }
   } catch {}
 
-  // When clean or refreshed, display exactly: "Hello! What are we diving into today."
-  state.messages = [
-    {
-      id: 'welcome-init',
-      role: 'assistant',
-      content: 'Hello! What are we diving into today.',
-      timestamp: getISTFormattedTime()
-    }
-  ];
+  // Clean initial state: no redundant bubble; hero panel welcomes user
+  state.messages = [];
   renderMessages('bottom');
 }
 
-// Reset / Refresh Conversation Button in Header
+// Reset / Refresh Conversation Button in Header (Halts mid-convo thinking immediately)
 if (DOM.btnResetChat) {
   DOM.btnResetChat.addEventListener('click', async () => {
     audio.playHapticClick(260);
+    abortActiveRequest();
     try {
       await apiFetch('/api/history', { method: 'DELETE' });
     } catch {}
 
-    state.messages = [
-      {
-        id: `welcome-${Date.now()}`,
-        role: 'assistant',
-        content: 'Hello! What are we diving into today.',
-        timestamp: getISTFormattedTime()
-      }
-    ];
+    state.messages = [];
+    if (DOM.chatGreeting) {
+      DOM.chatGreeting.innerText = getGreeting();
+    }
     renderMessages('bottom');
   });
 }
@@ -393,18 +405,15 @@ if (DOM.btnResetChat) {
 if (DOM.btnSettingsClearChat) {
   DOM.btnSettingsClearChat.addEventListener('click', async () => {
     audio.playHapticClick(280);
+    abortActiveRequest();
     try {
       await apiFetch('/api/history', { method: 'DELETE' });
     } catch {}
 
-    state.messages = [
-      {
-        id: `welcome-${Date.now()}`,
-        role: 'assistant',
-        content: 'Hello! What are we diving into today.',
-        timestamp: getISTFormattedTime()
-      }
-    ];
+    state.messages = [];
+    if (DOM.chatGreeting) {
+      DOM.chatGreeting.innerText = getGreeting();
+    }
     renderMessages('bottom');
     closeModal(DOM.modalSettings);
   });
@@ -415,6 +424,23 @@ if (DOM.btnSettingsClearChat) {
 // ============================================================================
 
 function renderMessages(scrollMode = 'bottom') {
+  // If there are no messages, show the centered Greeting Hero with Suggestion Chips
+  if (state.messages.length === 0) {
+    if (DOM.heroWelcomeArea) DOM.heroWelcomeArea.classList.remove('hidden');
+    if (DOM.messagesContainer) {
+      DOM.messagesContainer.classList.add('hidden');
+      DOM.messagesContainer.innerHTML = '';
+    }
+    if (DOM.chatGreeting) {
+      DOM.chatGreeting.innerText = getGreeting();
+    }
+    return;
+  }
+
+  // When messages exist, hide the hero greeting to give full screen to conversation
+  if (DOM.heroWelcomeArea) DOM.heroWelcomeArea.classList.add('hidden');
+  if (DOM.messagesContainer) DOM.messagesContainer.classList.remove('hidden');
+
   const previousScrollTop = DOM.messagesContainer.scrollTop;
   DOM.messagesContainer.innerHTML = '';
 
@@ -422,22 +448,24 @@ function renderMessages(scrollMode = 'bottom') {
     const isUser = msg.role === 'user';
     const msgDiv = document.createElement('div');
     msgDiv.id = msg.id;
-    msgDiv.className = `flex flex-col gap-1 ${isUser ? 'items-end' : 'items-start'}`;
+    msgDiv.className = `flex flex-col gap-1.5 ${isUser ? 'items-end' : 'items-start'} message-enter`;
 
     const bubble = document.createElement('div');
     if (isUser) {
-      bubble.className = 'bubble-user clay-badge-active';
+      bubble.className = 'bubble-user';
       bubble.innerText = msg.content;
     } else {
-      bubble.className = 'bubble-bot clay-surface-sm';
+      bubble.className = 'bubble-bot';
       bubble.innerHTML = renderFormattedContent(msg.content);
     }
 
     const meta = document.createElement('div');
-    meta.className = 'flex items-center gap-2 px-1 text-[10px] text-subtle-debossed font-semibold';
-    meta.style.color = '#73899d';
+    meta.className = 'message-meta';
 
     const timeSpan = document.createElement('span');
+    timeSpan.style.fontSize = '12px';
+    timeSpan.style.fontWeight = '600';
+    timeSpan.style.color = '#385166';
     timeSpan.innerText = `${isUser ? 'You' : 'Aether'} · ${formatDisplayTime(msg.timestamp)}`;
     meta.appendChild(timeSpan);
 
@@ -462,7 +490,7 @@ function renderMessages(scrollMode = 'bottom') {
       speakBtn.style.border = 'none';
       speakBtn.style.cursor = 'pointer';
       speakBtn.style.padding = '2px';
-      speakBtn.style.color = state.speakingId === msg.id ? '#0e7490' : '#698094';
+      speakBtn.style.color = state.speakingId === msg.id ? '#0e7490' : '#465f75';
       speakBtn.innerHTML = `
         <svg style="width: 14px; height: 14px;" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
@@ -480,7 +508,7 @@ function renderMessages(scrollMode = 'bottom') {
       copyBtn.style.border = 'none';
       copyBtn.style.cursor = 'pointer';
       copyBtn.style.padding = '2px';
-      copyBtn.style.color = '#698094';
+      copyBtn.style.color = '#465f75';
       const isCopied = state.copiedId === msg.id;
       copyBtn.innerHTML = isCopied
         ? `<svg style="width: 14px; height: 14px; color: #059669;" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>`
@@ -567,6 +595,17 @@ async function sendMessage(textToSend) {
 
   audio.playHapticClick(450, 0.05);
 
+  // Abort any lingering in-flight request before launching new prompt
+  if (currentAbortController) {
+    try {
+      currentAbortController.abort();
+    } catch {}
+    currentAbortController = null;
+  }
+
+  currentAbortController = new AbortController();
+  const signal = currentAbortController.signal;
+
   const userMsg = {
     id: `user-${Date.now()}`,
     role: 'user',
@@ -596,8 +635,12 @@ async function sendMessage(textToSend) {
         username: 'User',
         history: historyPayload,
         web_search: state.webSearchEnabled
-      })
+      }),
+      signal: signal
     });
+
+    // If refresh was pressed while waiting, halt immediately
+    if (signal.aborted) return;
 
     if (!response.ok) {
       let serverErr = 'Server response failed';
@@ -609,6 +652,10 @@ async function sendMessage(textToSend) {
     }
 
     const data = await response.json();
+
+    // If refresh was pressed during json parsing, halt immediately
+    if (signal.aborted) return;
+
     audio.playChime(528, 1.0);
 
     const botMsg = {
@@ -621,6 +668,11 @@ async function sendMessage(textToSend) {
     };
     state.messages.push(botMsg);
   } catch (err) {
+    // If request was aborted (e.g. user clicked refresh/clear mid-conversation), exit cleanly
+    if (err.name === 'AbortError' || signal.aborted) {
+      return;
+    }
+
     audio.playHapticClick(280);
     let errorContent = `⚠️ Could not reach Python backend server (port 8000). Please ensure 'run.bat' or 'python main.py' is running.`;
     if (err && err.message && !err.message.includes('fetch') && !err.message.includes('NetworkError')) {
@@ -634,13 +686,17 @@ async function sendMessage(textToSend) {
     };
     state.messages.push(fallbackMsg);
   } finally {
-    state.isLoading = false;
-    DOM.thinkingIndicator.classList.add('hidden');
-    const latestBotMsg = state.messages[state.messages.length - 1];
-    if (latestBotMsg && latestBotMsg.role === 'assistant') {
-      renderMessages(latestBotMsg.id);
-    } else {
-      renderMessages('bottom');
+    // Only update UI if this request was not cancelled
+    if (!signal.aborted) {
+      currentAbortController = null;
+      state.isLoading = false;
+      DOM.thinkingIndicator.classList.add('hidden');
+      const latestBotMsg = state.messages[state.messages.length - 1];
+      if (latestBotMsg && latestBotMsg.role === 'assistant') {
+        renderMessages(latestBotMsg.id);
+      } else {
+        renderMessages('bottom');
+      }
     }
   }
 }
@@ -651,6 +707,16 @@ if (DOM.chatInputForm) {
     sendMessage();
   });
 }
+
+// Suggestion Chips Click Handlers
+document.querySelectorAll('.clay-suggestion-chip').forEach((chip) => {
+  chip.addEventListener('click', () => {
+    const prompt = chip.getAttribute('data-prompt');
+    if (prompt) {
+      sendMessage(prompt);
+    }
+  });
+});
 
 // ============================================================================
 // 10. Initialization
