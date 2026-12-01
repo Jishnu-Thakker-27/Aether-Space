@@ -85,8 +85,22 @@ const audio = new SoundSynthesizer();
 // 2. Network & API Fetch Wrapper
 // ============================================================================
 
+const RENDER_BACKEND_URL = 'https://python-chatbot-lcrn.onrender.com';
+
+function resolveApiUrl(endpoint) {
+  if (!endpoint.startsWith('/')) return endpoint;
+  const host = window.location.hostname;
+  const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0';
+  const isRender = host.endsWith('onrender.com');
+  // When served from Vercel or any static host, route /api/* directly to Render backend
+  if (!isLocal && !isRender) {
+    return `${RENDER_BACKEND_URL}${endpoint}`;
+  }
+  return endpoint;
+}
+
 async function apiFetch(endpoint, options = {}) {
-  return fetch(endpoint, options);
+  return fetch(resolveApiUrl(endpoint), options);
 }
 
 // ============================================================================

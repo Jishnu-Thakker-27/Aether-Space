@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "https://python-chatbot-lcrn.onrender.com/api/$1"
+    }
+  ]
+}
