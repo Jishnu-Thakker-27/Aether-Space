@@ -71,14 +71,14 @@ def _get_api_key() -> Optional[str]:
     return clean_key if clean_key else None
 
 
-def _get_client() -> Tuple[Optional[genai.Client], Optional[str]]:
+def _get_client(force_refresh: bool = False) -> Tuple[Optional[genai.Client], Optional[str]]:
     """Returns a reusable GenAI client instance."""
     global _CLIENT_CACHE, _CACHED_API_KEY
     api_key = _get_api_key()
     if not api_key:
         return None, None
 
-    if _CLIENT_CACHE is None or _CACHED_API_KEY != api_key:
+    if force_refresh or _CLIENT_CACHE is None or _CACHED_API_KEY != api_key:
         _CLIENT_CACHE = genai.Client(api_key=api_key)
         _CACHED_API_KEY = api_key
 
@@ -404,6 +404,8 @@ def get_ai_response(
                 continue
 
         if attempt == 0:
+            # Refresh HTTP client pool in case of stale sockets after idle/sleep
+            client, _ = _get_client(force_refresh=True)
             time.sleep(0.3)
 
     # Step 7: Offline fallback if all API calls failed

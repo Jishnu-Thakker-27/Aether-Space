@@ -627,7 +627,7 @@ async function sendMessage(textToSend) {
       content: m.content
     }));
 
-    const response = await apiFetch('/api/chat', {
+    const fetchChat = () => apiFetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -638,6 +638,20 @@ async function sendMessage(textToSend) {
       }),
       signal: signal
     });
+
+    let response;
+    try {
+      response = await fetchChat();
+      if (!response.ok && response.status >= 500 && !signal.aborted) {
+        await new Promise((r) => setTimeout(r, 700));
+        if (!signal.aborted) response = await fetchChat();
+      }
+    } catch (firstErr) {
+      if (firstErr.name === 'AbortError' || signal.aborted) throw firstErr;
+      await new Promise((r) => setTimeout(r, 700));
+      if (signal.aborted) throw firstErr;
+      response = await fetchChat();
+    }
 
     // If refresh was pressed while waiting, halt immediately
     if (signal.aborted) return;
@@ -728,6 +742,8 @@ function initChatbot() {
     DOM.chatGreeting.innerText = greeting;
   }
   updateWebSearchUI();
+  // Pre-warm backend (wakes Render immediately if it was idle)
+  apiFetch('/api/health').catch(() => {});
   loadChatHistory();
 }
 

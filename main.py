@@ -86,9 +86,9 @@ class ChatRequest(BaseModel):
 # Section 3: Health & Diagnostics
 # ---------------------------------------------------------------------------
 
-@app.get("/api/health")
+@app.api_route("/api/health", methods=["GET", "HEAD"])
 def api_health():
-    """Returns the operational status, framework details, and active database."""
+    """Returns the operational status, framework details, and active database (supports GET & HEAD for UptimeRobot)."""
     return {
         "status": "online",
         "framework": "FastAPI + Vite",
@@ -135,12 +135,19 @@ def chat_with_ai(req: ChatRequest):
                 history_dicts.append({"role": h["role"], "content": h["content"]})
 
     # 3. Call AI service with web_search flag
-    reply_text, source = ai_service.get_ai_response(
-        message=message,
-        display_name=username,
-        history=history_dicts,
-        web_search=bool(req.web_search)
-    )
+    try:
+        reply_text, source = ai_service.get_ai_response(
+            message=message,
+            display_name=username,
+            history=history_dicts,
+            web_search=bool(req.web_search)
+        )
+    except Exception as exc:
+        print(f"[Chat Error] Unexpected error generating reply: {exc}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Temporary AI service error. Please try again."
+        )
 
     # 4. Asynchronously save bot reply to chat history
     threading.Thread(
