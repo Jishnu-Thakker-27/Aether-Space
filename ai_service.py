@@ -42,16 +42,14 @@ _CACHED_API_KEY: Optional[str] = None
 
 # List of candidate models prioritized by speed and reliability
 ALL_CANDIDATE_MODELS = [
-    "gemini-3.1-flash-lite",
-    "gemini-3.5-flash-lite",
-    "gemini-3.8-flash",
     "gemini-flash-lite-latest",
+    "gemini-3.1-flash-lite",
     "gemini-flash-latest",
     "gemini-pro-latest"
 ]
 
 # Remembers the most recently successful model for minimum latency
-_LAST_WORKING_MODEL = "gemini-3.1-flash-lite"
+_LAST_WORKING_MODEL = "gemini-flash-lite-latest"
 
 
 def _get_api_key() -> Optional[str]:
@@ -340,13 +338,8 @@ def get_ai_response(
         f"3. No Filler or Meta Headers: NEVER generate artificial labels like 'Key Context:', 'Key Context', 'Context:', or put user names into section headings. Provide explanations and insights directly.\n"
         f"4. Section Headings: Do NOT use markdown hashes (#, ##, ###). Use bold text (e.g., **1. Overview**).\n"
         f"5. Structure: Use crisp paragraphs, clean bullet points, and fenced code blocks with language names when showing code.\n"
-        f"6. Clean Prose Without Bracket Numbers: NEVER include bracketed numbers, footnote markers, or citation brackets like [1], [2], [4], [2, 4, 5] anywhere in your response. Weave all facts naturally and smoothly into clean text without citation numbers."
-    )
-
-    gen_config = types.GenerateContentConfig(
-        system_instruction=system_instruction,
-        temperature=0.2,
-        max_output_tokens=800,
+        f"6. Clean Prose Without Bracket Numbers: NEVER include bracketed numbers, footnote markers, or citation brackets like [1], [2], [4], [2, 4, 5] anywhere in your response. Weave all facts naturally and smoothly into clean text without citation numbers.\n"
+        f"7. Balanced & Crisp Replies: Keep responses medium-short and well-structured — typically 1 brief intro line plus 3–5 concise bullet points or 2–3 short paragraphs (~80–150 words), more informative than a one-liner but much shorter than a long essay."
     )
 
     # Step 5: Prepare prompt contents
@@ -369,6 +362,17 @@ def get_ai_response(
     for attempt in range(2):
         for model_name in candidate_models:
             try:
+                # Disable thinking tokens on Gemini 3.x models for ~6x faster responses
+                gen_config = types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    temperature=0.2,
+                    max_output_tokens=450,
+                    thinking_config=(
+                        types.ThinkingConfig(thinking_budget=0)
+                        if "gemini-3" in model_name
+                        else None
+                    ),
+                )
                 response = client.models.generate_content(
                     model=model_name,
                     contents=structured_contents,

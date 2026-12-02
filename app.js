@@ -541,18 +541,14 @@ function renderMessages(scrollMode = 'bottom') {
   if (scrollMode === 'preserve') {
     DOM.messagesContainer.scrollTop = previousScrollTop;
   } else if (typeof scrollMode === 'string' && scrollMode !== 'bottom') {
-    // Top-Of-Reply Auto-Scroll: stays at the beginning of the newly arrived chatbot reply
-    const scrollToTarget = () => {
+    // Align the target message (user's question) cleanly at the top so question + reply are both fully visible
+    requestAnimationFrame(() => {
       const targetEl = document.getElementById(scrollMode);
       if (targetEl) {
-        DOM.messagesContainer.scrollTo({
-          top: Math.max(0, targetEl.offsetTop - 8),
-          behavior: 'smooth'
-        });
+        targetEl.style.scrollMarginTop = '10px';
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
-    };
-    scrollToTarget();
-    requestAnimationFrame(scrollToTarget);
+    });
   } else {
     DOM.messagesContainer.scrollTop = DOM.messagesContainer.scrollHeight;
   }
@@ -721,7 +717,8 @@ async function sendMessage(textToSend) {
       DOM.thinkingIndicator.classList.add('hidden');
       const latestBotMsg = state.messages[state.messages.length - 1];
       if (latestBotMsg && latestBotMsg.role === 'assistant') {
-        renderMessages(latestBotMsg.id);
+        // Scroll to the user's question so both the question and the reply are visible
+        renderMessages(userMsg.id);
       } else {
         renderMessages('bottom');
       }

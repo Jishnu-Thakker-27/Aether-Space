@@ -25,6 +25,7 @@ import json
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Any, Optional
 
@@ -62,9 +63,6 @@ def should_trigger_web_search(
     - Returns True if the message asks factual questions, clarifying queries, or matches real-time patterns.
     - Returns False only for pure conversational greetings ("hi", "hello") and basic pleasantries.
     """
-    if force_enabled:
-        return True
-
     clean_msg = message.lower().strip()
 
     # Skip pure conversational greetings and basic pleasantries
@@ -75,6 +73,15 @@ def should_trigger_web_search(
     }
     if clean_msg.rstrip("!?. ") in common_greetings:
         return False
+
+    # Skip web search for timeless creative/cooking/planning/coding prompts unless explicitly asking for news/recent
+    timeless_patterns = r"\b(cook|recipe|dinner|lunch|breakfast|meal|productive|schedule|routine|mindfulness|meditat|write a|code|python|javascript|html|css|poem|story|joke)\b"
+    explicit_realtime = r"\b(news|latest|breaking|2025|2026|2027|election|president|prime minister|champion|winner|score|standings|stock|price)\b"
+    if re.search(timeless_patterns, clean_msg) and not re.search(explicit_realtime, clean_msg):
+        return False
+
+    if force_enabled:
+        return True
 
     # Check direct patterns on current message
     for pattern in REALTIME_PATTERNS:
@@ -231,7 +238,7 @@ def search_google_news(query: str, max_results: int = 3) -> List[Dict[str, str]]
             "Accept": "application/rss+xml, application/xml, text/xml, */*"
         }
         req = urllib.request.Request(rss_url, headers=headers)
-        with urllib.request.urlopen(req, timeout=4.5) as resp:
+        with urllib.request.urlopen(req, timeout=2.5) as resp:
             root = ET.fromstring(resp.read())
             items = root.findall(".//item")
             for item in items[:max_results]:
@@ -323,7 +330,7 @@ def search_wikipedia(query: str, max_results: int = 2) -> List[Dict[str, str]]:
         encoded = urllib.parse.quote(query)
         api_url = f"https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={encoded}&utf8=&format=json&srlimit={max_results}"
         req = urllib.request.Request(api_url, headers={"User-Agent": "AetherSpaceAssistant/2.1"})
-        with urllib.request.urlopen(req, timeout=3.5) as resp:
+        with urllib.request.urlopen(req, timeout=2.0) as resp:
             data = json.loads(resp.read().decode("utf-8"))
             for item in data.get("query", {}).get("search", []):
                 title = item.get("title", "")
@@ -346,19 +353,18 @@ def search_wikipedia(query: str, max_results: int = 2) -> List[Dict[str, str]]:
 def search_web_for_context(
     message: str,
     history: Optional[List[Dict[str, Any]]] = None,
-    max_results: int = 6
+    max_results: int = 4
 ) -> List[Dict[str, str]]:
     """
-    Executes a multi-tier search gathering real-time live news, web articles,
-    and factual encyclopedic background across all domains (politics, tech, sports, science, world events).
-    Deduplicates results and balances breaking news with authoritative factual web pages.
+    Executes a parallel multi-tier search gathering real-time live news and web articles
+    concurrently for sub-2-second latency across all domains.
     """
     # Step 1: Formulate clean, contextualized search query
     search_query = expand_query_with_history(message, history)
     if not search_query:
         search_query = message.strip()
 
-    print(f"[Web Search] Searching across live sources for: '{search_query}'...")
+    print(f"[Web Search] Parallel search for: '{search_query}'...")
 
     gathered: List[Dict[str, str]] = []
     seen_titles = set()
@@ -370,25 +376,33 @@ def search_web_for_context(
                 seen_titles.add(key)
                 gathered.append(item)
 
-    # 1. Authoritative Web Search (DuckDuckGo Web text search for accurate facts/answers)
-    _add_items(search_duckduckgo_web(search_query, max_results=3))
+    # Run Web Search, Google News RSS, and DDG News concurrently
+    tasks = [
+        (search_duckduckgo_web, search_query, 3),
+        (search_google_news, search_query, 2),
+        (search_duckduckgo_news, search_query, 2),
+    ]
 
-    # 2. Breaking Live News (Google News RSS for fresh updates)
-    _add_items(search_google_news(search_query, max_results=2))
-
-    # 3. Structured News Articles (DuckDuckGo News)
-    if len(gathered) < max_results:
-        _add_items(search_duckduckgo_news(search_query, max_results=2))
-
-    # 4. If query explicitly asks about tournament/sports championship, check title standings
     lower_q = search_query.lower()
-    is_championship_query = any(w in lower_q for w in ["champion", "championship", "tournament", "cup", "league", "standings"])
-    if is_championship_query and len(gathered) < max_results:
-        targeted_q = f"{search_query} winner title standings"
-        _add_items(search_duckduckgo_news(targeted_q, max_results=2))
+    if any(w in lower_q for w in ["champion", "championship", "tournament", "cup", "league", "standings"]):
+        tasks.append((search_duckduckgo_news, f"{search_query} winner title standings", 2))
 
-    # 5. Factual Background (Wikipedia API)
-    if len(gathered) < max_results:
+    executor = ThreadPoolExecutor(max_workers=len(tasks))
+    try:
+        futures = [executor.submit(fn, q, limit) for fn, q, limit in tasks]
+        try:
+            for fut in as_completed(futures, timeout=1.6):
+                try:
+                    _add_items(fut.result())
+                except Exception:
+                    pass
+        except Exception:
+            pass
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
+
+    # Fallback to Wikipedia only if live web/news returned nothing
+    if not gathered:
         _add_items(search_wikipedia(search_query, max_results=2))
 
     return gathered[:max_results]

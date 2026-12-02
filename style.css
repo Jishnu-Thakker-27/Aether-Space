@@ -256,7 +256,7 @@ body {
 
 .main-clay-card {
   width: 100%;
-  max-width: 480px;
+  max-width: 680px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -570,11 +570,11 @@ input::placeholder {
   background: linear-gradient(145deg, #f0f6fa, #dce7f1) !important;
   color: #1a3042 !important;
   border-radius: 18px 18px 18px 4px !important;
-  padding: 14px 18px !important;
-  max-width: 90% !important;
-  font-size: 13.5px !important;
+  padding: 12px 16px !important;
+  max-width: 88% !important;
+  font-size: 13px !important;
   font-weight: 500 !important;
-  line-height: 1.6 !important;
+  line-height: 1.5 !important;
   box-shadow: 
     6px 6px 14px #a8bac8,
     -6px -6px 14px #f2f8fc,
